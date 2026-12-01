@@ -13,6 +13,11 @@ from app.db.base import Base
 from app.main import app
 
 
+@pytest.fixture(autouse=True)
+def stub_recaptcha(monkeypatch):
+    monkeypatch.setattr("app.api.auth.verify_recaptcha", lambda *_args: None)
+
+
 @pytest.fixture(scope="session")
 def integration_engine():
     database_url = os.getenv("TEST_DATABASE_URL")

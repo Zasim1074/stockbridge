@@ -200,13 +200,15 @@ cp .env.example .env
 | `DATABASE_URL` | SQLAlchemy PostgreSQL connection URL | `postgresql+psycopg://jaseemquraishi@localhost:5432/stock_bridge_db` |
 | `JWT_ALGORITHM` | JWT signing algorithm | `HS256` |
 | `JWT_SECRET` | Signs access and refresh tokens | `development-only-change-me` |
+| `RECAPTCHA_SECRET` | Server-side Google reCAPTCHA verification secret | No default |
 | `ACCESS_TOKEN_MINUTES` | Access-token lifetime | `30` |
 | `CORS_ORIGINS` | Comma-separated allowed browser origins | `http://localhost:5173` |
 | `ENVIRONMENT` | Controls production cookie security | `development` |
 | `LOG_LEVEL` | Python logging level | `INFO` |
 | `VITE_API_URL` | Frontend API base URL | `http://localhost:8000` |
+| `VITE_RECAPTCHA_SITE_KEY` | Public Google reCAPTCHA site key | No default |
 
-Set a strong, unique `JWT_SECRET`, production CORS origins, database credentials, and `ENVIRONMENT=production` when deploying. The demo credentials and Compose secrets are unsuitable for production.
+Set a strong, unique `JWT_SECRET`, production CORS origins, database credentials, `RECAPTCHA_SECRET`, and `ENVIRONMENT=production` when deploying. The reCAPTCHA secret must never use a `VITE_` prefix or be stored in the frontend because Vite exposes those values to browsers.
 
 ## Database and migrations
 

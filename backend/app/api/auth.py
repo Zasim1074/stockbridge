@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 from uuid import UUID, uuid4
-from fastapi import APIRouter, Cookie, Depends, File, HTTPException, Query, Response, UploadFile
+from fastapi import APIRouter, Cookie, Depends, File, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
@@ -14,13 +14,15 @@ from app.core.config import settings
 from app.db.session import get_db
 from app.core.dependencies import allow, current_user
 from app.core.security import decode, hash_password, token, token_hash, verify_password
+from app.services.recaptcha import verify_recaptcha
 
 router = APIRouter()
 @router.get("/health")
 def health(): return {"status":"ok","service":"stockbridge-api"}
 
 @router.post("/api/v1/auth/login")
-def login(data:s.Login,response:Response,db:Session=Depends(get_db)):
+def login(data:s.Login,response:Response,request:Request,db:Session=Depends(get_db)):
+    verify_recaptcha(data.captcha_token,request.client.host if request.client else None)
     user=db.scalar(select(m.User).where(m.User.email==data.email.lower()))
     if not user or not verify_password(user.password_hash,data.password) or not user.is_active: raise HTTPException(401,"Invalid credentials")
     access=token(user); refresh=token(user,"refresh",60*24*7)

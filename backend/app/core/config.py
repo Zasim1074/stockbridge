@@ -7,6 +7,7 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://jaseemquraishi@localhost:5432/stock_bridge_db"
     jwt_secret: str = "development-only-change-me"
     jwt_algorithm: str = "HS256"
+    recaptcha_secret: str = ""
     access_token_minutes: int = 30
     cors_origins: str = "http://localhost:5173"
     environment: str = "development"

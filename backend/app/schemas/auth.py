@@ -1,6 +1,6 @@
 from app.schemas.base import *
 
-class Login(BaseModel): email: str; password: str
+class Login(BaseModel): email: str; password: str; captcha_token: str=Field(min_length=1)
 class UserOut(ORM): id: UUID; email: str; full_name: str; role: str
 class UserCreate(BaseModel):
     email: EmailStr

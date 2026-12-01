@@ -4,6 +4,7 @@ import { afterEach, beforeEach } from "vitest";
 
 beforeEach(() => {
   localStorage.clear();
+  window.grecaptcha = { getResponse: () => "test-captcha-token", reset: () => undefined };
 });
 
 afterEach(() => {

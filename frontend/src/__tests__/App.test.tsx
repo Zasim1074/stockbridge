@@ -7,6 +7,7 @@ import { renderApp } from "../test/render";
 
 vi.mock("../services/apiClient", () => ({
   api: { get: vi.fn(), post: vi.fn() },
+  apiErrorMessage: (_error: unknown, fallback: string) => fallback,
   clearAccessToken: vi.fn(),
   refreshAccessToken: vi.fn(),
   setAccessToken: vi.fn(),
@@ -69,7 +70,7 @@ describe("application access and navigation", () => {
     await user.click(await screen.findByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("heading", { name: "Dashboard" })).toBeInTheDocument();
     expect(api.post).toHaveBeenCalledWith("/api/v1/auth/login", {
-      email: "owner@stockbridge.test", password: "Owner@123",
+      email: "owner@stockbridge.test", password: "Owner@123", captcha_token: "test-captcha-token",
     });
     expect(setAccessToken).toHaveBeenCalledWith("new-token");
   });

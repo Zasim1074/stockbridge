@@ -1,6 +1,6 @@
 import { FormEvent, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { api, setAccessToken } from "../services/apiClient";
+import { api, apiErrorMessage, setAccessToken } from "../services/apiClient";
 import "../styles/Auth.css";
 import StockBridgeLogo from "../components/StockBridgeLogo";
 
@@ -13,15 +13,21 @@ export default function Login({ onAuthenticated, notice = "" }: { onAuthenticate
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    setLoading(true);
     setError("");
+    const captchaToken = window.grecaptcha?.getResponse() ?? "";
+    if (!captchaToken) {
+      setError("Complete the reCAPTCHA challenge to continue.");
+      return;
+    }
+    setLoading(true);
     try {
-      const { data } = await api.post("/api/v1/auth/login", { email, password });
+      const { data } = await api.post("/api/v1/auth/login", { email, password, captcha_token: captchaToken });
       setAccessToken(data.access_token);
       onAuthenticated();
       navigate("/", { replace: true });
-    } catch {
-      setError("Invalid email or password");
+    } catch (requestError) {
+      window.grecaptcha?.reset();
+      setError(apiErrorMessage(requestError, "Invalid email or password"));
     } finally {
       setLoading(false);
     }
@@ -36,6 +42,7 @@ export default function Login({ onAuthenticated, notice = "" }: { onAuthenticate
         {notice && <div className="form-error" role="alert">{notice}</div>}
         <label>Email<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
         <label>Password<input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required /></label>
+        <div className="g-recaptcha" data-sitekey={import.meta.env.VITE_RECAPTCHA_SITE_KEY} />
         {error && <div className="form-error">{error}</div>}
         <button className="primary" disabled={loading}>{loading ? "Signing in..." : "Sign in"}</button>
       </form>

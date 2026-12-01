@@ -16,7 +16,7 @@ pytestmark = pytest.mark.integration
 def login_owner(client):
     response = client.post(
         "/api/v1/auth/login",
-        json={"email": "owner@stockbridge.test", "password": "Owner@123"},
+        json={"email": "owner@stockbridge.test", "password": "Owner@123", "captcha_token": "test-token"},
     )
     assert response.status_code == 200
     return {"Authorization": f"Bearer {response.json()['access_token']}"}
@@ -70,7 +70,7 @@ def test_login_refresh_logout_and_protected_access(api_client, demo_data):
     assert unauthorized.status_code == 401
     invalid_login = api_client.post(
         "/api/v1/auth/login",
-        json={"email": "owner@stockbridge.test", "password": "incorrect"},
+        json={"email": "owner@stockbridge.test", "password": "incorrect", "captcha_token": "test-token"},
     )
     assert invalid_login.status_code == 401
 
@@ -630,7 +630,7 @@ def test_credit_hold_and_override_and_role_permissions(api_client, demo_data, te
 
     salesperson_login = api_client.post(
         "/api/v1/auth/login",
-        json={"email": "salesperson@stockbridge.test", "password": "Sales@123"},
+        json={"email": "salesperson@stockbridge.test", "password": "Sales@123", "captcha_token": "test-token"},
     )
     salesperson_headers = {"Authorization": f"Bearer {salesperson_login.json()['access_token']}"}
     denied = api_client.post(
