@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Search } from "lucide-react";
 import { useState, type FormEvent } from "react";
-import { api } from "../api";
+import { api } from "../services/apiClient";
 import type { Product } from "../types";
 
 export default function Products() {

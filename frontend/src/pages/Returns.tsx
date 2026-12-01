@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, apiErrorMessage } from "../api";
+import { api, apiErrorMessage } from "../services/apiClient";
 import Modal from "../components/Modal";
-import { queryKeys } from "../queryKeys";
+import { queryKeys } from "../config/queryKeys";
 
 type ReturnKind = "sales" | "purchase";
 type InvoiceItem = { id: string; product_id: string; quantity: number; unit_price: number; tax_rate: number };

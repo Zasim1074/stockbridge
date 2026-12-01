@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, apiErrorMessage } from "../api";
+import { api, apiErrorMessage } from "../services/apiClient";
 import type { Invoice, Party, Product, Warehouse } from "../types";
-import { queryKeys } from "../queryKeys";
+import { queryKeys } from "../config/queryKeys";
 import LineItemsEditor, { type OrderLine } from "./LineItemsEditor";
 import Modal from "./Modal";
 import PaymentAllocationTable, { type AllocationRow } from "./PaymentAllocationTable";

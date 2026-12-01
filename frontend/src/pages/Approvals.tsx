@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, apiErrorMessage } from "../api";
+import { api, apiErrorMessage } from "../services/apiClient";
 
 type Approval = {
   id: string;

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { BarChart3, IndianRupee, Package, ReceiptText, ShoppingCart, TrendingUp, Users } from "lucide-react";
-import { api } from "../api";
+import { api } from "../services/apiClient";
 import "../styles/App.css";
 
 const money = (value: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(value);

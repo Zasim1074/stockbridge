@@ -1,7 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { Plus, Search } from "lucide-react";
-import { api } from "../api";
+import { api } from "../services/apiClient";
 import type { Party } from "../types";
 
 export default function Parties() {

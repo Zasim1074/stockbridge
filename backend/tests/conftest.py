@@ -7,9 +7,9 @@ from sqlalchemy import create_engine
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import sessionmaker
 
-from app import db as db_module
+from app.db import session as db_module
 import app.seed as seed_module
-from app.db import Base
+from app.db.base import Base
 from app.main import app
 
 

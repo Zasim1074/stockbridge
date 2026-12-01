@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, apiErrorMessage } from "../api";
+import { api, apiErrorMessage } from "../services/apiClient";
 import Modal from "./Modal";
 
 type JsonObject = Record<string, unknown>;
@@ -78,7 +78,7 @@ export default function DocumentDetails({ kind, id, onClose }: {
         <article className="document-print">
           <div className="print-controls"><button type="button" onClick={() => window.print()}>Print / Save PDF</button></div>
           <header className="document-heading">
-            <p>DistribuERP transaction record</p>
+            <p>StockBridge transaction record</p>
             <h1>{text(query.data.document.number)}</h1>
             <span className="badge">{text(query.data.document.status)}</span>
           </header>

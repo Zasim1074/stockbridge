@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
-import { api, apiErrorMessage } from "../api";
-import { queryKeys } from "../queryKeys";
+import { api, apiErrorMessage } from "../services/apiClient";
+import { queryKeys } from "../config/queryKeys";
 import DocumentWorkflow, { AllocatePaymentForm, type EditableOrder, type WorkflowKind } from "../components/DocumentWorkflow";
 import DocumentDetails from "../components/DocumentDetails";
 import Modal from "../components/Modal";

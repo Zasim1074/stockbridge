@@ -1,10 +1,10 @@
 from datetime import date, timedelta
 from decimal import Decimal
 from sqlalchemy import select
-from app.db import SessionLocal
+from app.db.session import SessionLocal
 from app import models as m, services as svc
-from app.security import hash_password
-from app.config import settings
+from app.core.security import hash_password
+from app.core.config import settings
 
 
 def seed(*,include_transactions:bool=True) -> None:
@@ -18,11 +18,11 @@ def seed(*,include_transactions:bool=True) -> None:
             db.add(org)
             db.flush()
 
-        owner=db.scalar(select(m.User).where(m.User.email == "owner@distribuerp.test"))
+        owner=db.scalar(select(m.User).where(m.User.email == "owner@stockbridge.test"))
         if not owner:
             owner=m.User(
                 organization_id=org.id,
-                email="owner@distribuerp.test",
+                email="owner@stockbridge.test",
                 full_name="Demo Owner",
                 password_hash=hash_password("Owner@123"),
                 role=m.Role.OWNER,
@@ -95,12 +95,12 @@ def seed(*,include_transactions:bool=True) -> None:
                 ))
 
         for email,name,role,password in [
-            ("sales@distribuerp.test","Demo Salesperson",m.Role.SALESPERSON,"Sales-Demo@123"),
-            ("warehouse@distribuerp.test","Demo Warehouse",m.Role.WAREHOUSE,"Warehouse-Demo@123"),
-            ("delivery@distribuerp.test","Demo Delivery",m.Role.DELIVERY,"Delivery-Demo@123"),
-            ("accountant@distribuerp.test","Demo Accountant",m.Role.ACCOUNTANT,"Account-Demo@123"),
-            ("inventory@distribuerp.test","Demo Inventory Manager",m.Role.INVENTORY,"Inventory-Demo@123"),
-            ("purchasing@distribuerp.test","Demo Purchase Manager",m.Role.PURCHASE,"Purchase-Demo@123"),
+            ("sales@stockbridge.test","Demo Salesperson",m.Role.SALESPERSON,"Sales-Demo@123"),
+            ("warehouse@stockbridge.test","Demo Warehouse",m.Role.WAREHOUSE,"Warehouse-Demo@123"),
+            ("delivery@stockbridge.test","Demo Delivery",m.Role.DELIVERY,"Delivery-Demo@123"),
+            ("accountant@stockbridge.test","Demo Accountant",m.Role.ACCOUNTANT,"Account-Demo@123"),
+            ("inventory@stockbridge.test","Demo Inventory Manager",m.Role.INVENTORY,"Inventory-Demo@123"),
+            ("purchasing@stockbridge.test","Demo Purchase Manager",m.Role.PURCHASE,"Purchase-Demo@123"),
         ]:
             if not db.scalar(select(m.User.id).where(m.User.email==email)):
                 db.add(m.User(organization_id=org.id,email=email,full_name=name,password_hash=hash_password(password),role=role))

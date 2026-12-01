@@ -7,7 +7,7 @@ from sqlalchemy import select
 
 from app import models as m
 from app.seed import seed
-from app.security import hash_password
+from app.core.security import hash_password
 
 
 pytestmark = pytest.mark.integration
@@ -16,7 +16,7 @@ pytestmark = pytest.mark.integration
 def login_owner(client):
     response = client.post(
         "/api/v1/auth/login",
-        json={"email": "owner@distribuerp.test", "password": "Owner@123"},
+        json={"email": "owner@stockbridge.test", "password": "Owner@123"},
     )
     assert response.status_code == 200
     return {"Authorization": f"Bearer {response.json()['access_token']}"}
@@ -70,12 +70,12 @@ def test_login_refresh_logout_and_protected_access(api_client, demo_data):
     assert unauthorized.status_code == 401
     invalid_login = api_client.post(
         "/api/v1/auth/login",
-        json={"email": "owner@distribuerp.test", "password": "incorrect"},
+        json={"email": "owner@stockbridge.test", "password": "incorrect"},
     )
     assert invalid_login.status_code == 401
 
     headers = login_owner(api_client)
-    assert api_client.get("/api/v1/auth/me", headers=headers).json()["email"] == "owner@distribuerp.test"
+    assert api_client.get("/api/v1/auth/me", headers=headers).json()["email"] == "owner@stockbridge.test"
     assert api_client.get("/health").json()["status"] == "ok"
 
     created_party = api_client.post(
@@ -603,7 +603,7 @@ def test_credit_hold_and_override_and_role_permissions(api_client, demo_data, te
         ))
         session.add(m.User(
             organization_id=customer_row.organization_id,
-            email="salesperson@distribuerp.test",
+            email="salesperson@stockbridge.test",
             full_name="Sales Person",
             password_hash=hash_password("Sales@123"),
             role=m.Role.SALESPERSON,
@@ -630,7 +630,7 @@ def test_credit_hold_and_override_and_role_permissions(api_client, demo_data, te
 
     salesperson_login = api_client.post(
         "/api/v1/auth/login",
-        json={"email": "salesperson@distribuerp.test", "password": "Sales@123"},
+        json={"email": "salesperson@stockbridge.test", "password": "Sales@123"},
     )
     salesperson_headers = {"Authorization": f"Bearer {salesperson_login.json()['access_token']}"}
     denied = api_client.post(
@@ -644,7 +644,7 @@ def test_credit_hold_and_override_and_role_permissions(api_client, demo_data, te
 def test_unallocated_customer_advance_can_be_allocated_later(api_client, demo_data, test_session_factory):
     headers = login_owner(api_client)
     with test_session_factory() as session:
-        owner = session.scalar(select(m.User).where(m.User.email == "owner@distribuerp.test"))
+        owner = session.scalar(select(m.User).where(m.User.email == "owner@stockbridge.test"))
         invoices = [
             m.Invoice(
                 organization_id=demo_data["organization"].id,

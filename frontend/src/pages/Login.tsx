@@ -1,11 +1,12 @@
 import { FormEvent, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { api, setAccessToken } from "../api";
+import { api, setAccessToken } from "../services/apiClient";
 import "../styles/Auth.css";
+import StockBridgeLogo from "../components/StockBridgeLogo";
 
 export default function Login({ onAuthenticated, notice = "" }: { onAuthenticated: () => void; notice?: string }) {
   const navigate = useNavigate();
-  const [email, setEmail] = useState("owner@distribuerp.test");
+  const [email, setEmail] = useState("owner@stockbridge.test");
   const [password, setPassword] = useState("Owner@123");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -29,7 +30,7 @@ export default function Login({ onAuthenticated, notice = "" }: { onAuthenticate
   return (
     <main className="auth-page">
       <form className="auth-card" onSubmit={submit}>
-        <div className="auth-brand">Distribu<span>ERP</span></div>
+        <div className="auth-brand"><StockBridgeLogo /></div>
         <h1>Welcome back</h1>
         <p>Sign in to your trading workspace</p>
         {notice && <div className="form-error" role="alert">{notice}</div>}

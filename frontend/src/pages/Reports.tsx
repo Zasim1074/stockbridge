@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Download } from "lucide-react";
-import { api, apiErrorMessage } from "../api";
+import { api, apiErrorMessage } from "../services/apiClient";
 
 type ReportKind = "general-ledger" | "trial-balance" | "profit-and-loss" | "balance-sheet" | "cash-book" | "bank-book" | "gst-summary" | "receivables-ageing" | "payables-ageing" | "chart-of-accounts";
 type ReportRow = Record<string, string | number | null>;

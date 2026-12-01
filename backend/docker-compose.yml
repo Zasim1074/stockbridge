@@ -2,24 +2,24 @@ services:
   db:
     image: postgres:16-alpine
     environment:
-      POSTGRES_DB: distribuerp
-      POSTGRES_USER: distribuerp
-      POSTGRES_PASSWORD: distribuerp
+      POSTGRES_DB: stock_bridge_db
+      POSTGRES_USER: jaseemquraishi
+      POSTGRES_HOST_AUTH_METHOD: trust
     ports:
-      - "5433:5432"
+      - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U distribuerp"]
+      test: ["CMD-SHELL", "pg_isready -U jaseemquraishi -d stock_bridge_db"]
       interval: 5s
       timeout: 5s
       retries: 10
 
   backend:
-    build: ./backend
+    build: .
     command: ["sh", "-c", "alembic upgrade head && python -m app.seed && uvicorn app.main:app --host 0.0.0.0 --port 8000"]
     environment:
-      DATABASE_URL: postgresql+psycopg://distribuerp:distribuerp@db:5432/distribuerp
+      DATABASE_URL: postgresql+psycopg://jaseemquraishi@db:5432/stock_bridge_db
       JWT_SECRET: change-this-secret-in-production
       CORS_ORIGINS: http://localhost:5173
     ports:
@@ -27,15 +27,6 @@ services:
     depends_on:
       db:
         condition: service_healthy
-
-  frontend:
-    build: ./frontend
-    environment:
-      VITE_API_URL: http://localhost:8000
-    ports:
-      - "5173:80"
-    depends_on:
-      - backend
 
 volumes:
   postgres_data:

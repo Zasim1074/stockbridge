@@ -1,4 +1,4 @@
-# DistribuERP engineering continuity
+# StockBridge engineering continuity
 
 Preserve the React/Vite/TypeScript/plain-CSS and FastAPI/PostgreSQL architecture. Review current code before editing; use additive Alembic migrations, keep posted financial records immutable, and update journals and stock in the same transaction. Do not claim features complete without integrated API and browser workflows.
 

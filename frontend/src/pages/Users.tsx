@@ -1,9 +1,9 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
-import { api, apiErrorMessage } from "../api";
+import { api, apiErrorMessage } from "../services/apiClient";
 import Modal from "../components/Modal";
-import { queryKeys } from "../queryKeys";
+import { queryKeys } from "../config/queryKeys";
 
 type UserRole = "owner" | "purchase_manager" | "inventory_manager" | "sales_manager" | "accountant" | "warehouse_staff" | "delivery_person" | "salesperson" | "customer";
 type ManagedUser = { id: string; email: string; full_name: string; role: UserRole; is_active: boolean };

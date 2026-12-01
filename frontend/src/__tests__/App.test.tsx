@@ -2,10 +2,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App from "../App";
-import { api, clearAccessToken, refreshAccessToken, setAccessToken } from "../api";
+import { api, clearAccessToken, refreshAccessToken, setAccessToken } from "../services/apiClient";
 import { renderApp } from "../test/render";
 
-vi.mock("../api", () => ({
+vi.mock("../services/apiClient", () => ({
   api: { get: vi.fn(), post: vi.fn() },
   clearAccessToken: vi.fn(),
   refreshAccessToken: vi.fn(),
@@ -69,7 +69,7 @@ describe("application access and navigation", () => {
     await user.click(await screen.findByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("heading", { name: "Dashboard" })).toBeInTheDocument();
     expect(api.post).toHaveBeenCalledWith("/api/v1/auth/login", {
-      email: "owner@distribuerp.test", password: "Owner@123",
+      email: "owner@stockbridge.test", password: "Owner@123",
     });
     expect(setAccessToken).toHaveBeenCalledWith("new-token");
   });

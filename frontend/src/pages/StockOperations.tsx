@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, apiErrorMessage } from "../api";
-import { queryKeys } from "../queryKeys";
+import { api, apiErrorMessage } from "../services/apiClient";
+import { queryKeys } from "../config/queryKeys";
 import type { Product, Warehouse } from "../types";
 
 type Tab = "transfers" | "adjustments" | "counts";

@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { api } from "../api";
+import { api } from "../services/apiClient";
 
 export default function Inventory() {
   const { data = [], isLoading, error } = useQuery({

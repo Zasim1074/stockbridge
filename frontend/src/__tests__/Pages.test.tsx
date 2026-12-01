@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { api } from "../api";
+import { api } from "../services/apiClient";
 import Dashboard from "../pages/Dashboard";
 import Documents from "../pages/Documents";
 import Inventory from "../pages/Inventory";
@@ -17,7 +17,7 @@ import Expenses from "../pages/Expenses";
 import Approvals from "../pages/Approvals";
 import { renderApp } from "../test/render";
 
-vi.mock("../api", () => ({
+vi.mock("../services/apiClient", () => ({
   api: { get: vi.fn(), post: vi.fn(), put: vi.fn() },
   apiErrorMessage: (_error: unknown, fallback: string) => fallback,
 }));

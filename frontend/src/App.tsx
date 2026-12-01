@@ -2,7 +2,7 @@ import { Navigate, Route, Routes, useNavigate } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { LayoutDashboard, Package, Users, ShoppingCart, Warehouse, ReceiptText, CreditCard, Truck, LogOut, Menu, Building2, ClipboardList, BarChart3, Shield, ScrollText, KeyRound, RotateCcw, Boxes, Wallet, CheckCheck } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, clearAccessToken, refreshAccessToken } from "./api";
+import { api, clearAccessToken, refreshAccessToken } from "./services/apiClient";
 import Login from "./pages/Login";
 import Dashboard from "./pages/Dashboard";
 import Parties from "./pages/Parties";
@@ -18,7 +18,8 @@ import Returns from "./pages/Returns";
 import StockOperations from "./pages/StockOperations";
 import Expenses from "./pages/Expenses";
 import Approvals from "./pages/Approvals";
-import { queryKeys } from "./queryKeys";
+import { queryKeys } from "./config/queryKeys";
+import StockBridgeLogo from "./components/StockBridgeLogo";
 import "./styles/App.css";
 
 const navigation = [
@@ -69,7 +70,7 @@ function Shell({ onSignOut }: { onSignOut: (notice?: string) => void }) {
   return (
     <div className="app-shell">
       <aside className={open ? "sidebar open" : "sidebar"}>
-        <button className="brand" onClick={() => navigate("/")}>Distribu<span>ERP</span></button>
+        <button className="brand" onClick={() => navigate("/")} aria-label="StockBridge dashboard"><StockBridgeLogo /></button>
         <nav>
           {items.map(({ to, label, icon: Icon }) => (
             <button key={to} className="nav-item" onClick={() => { navigate(to); setOpen(false); }}>

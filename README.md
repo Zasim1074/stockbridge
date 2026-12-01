@@ -1,6 +1,6 @@
-# DistribuERP
+# StockBridge
 
-DistribuERP is a distributor trading management application for tracking supplier purchases, customer sales, inventory, deliveries, payments, and basic receivables/payables. The distributor is the primary user.
+StockBridge is a distributor trading management application for tracking supplier purchases, customer sales, inventory, deliveries, payments, and basic receivables/payables. The distributor is the primary user.
 
 > **Project status:** working development MVP. Core purchasing, receiving, sales, delivery, invoice, payment, initial accounting-reporting, and basic user-administration workflows are available. This is not a complete ERP or production-hardened deployment.
 
@@ -67,15 +67,25 @@ Transaction detail views and browser print-to-PDF layouts are available for the 
 
 ```text
 backend/
-  app/                 API, models, schemas, services, auth, settings, and demo seed
+  app/
+    api/               Domain API routers
+    core/              Configuration, security, and shared dependencies
+    db/                Database base and session lifecycle
+    models/            Domain SQLAlchemy models
+    repositories/      Reusable database query helpers
+    schemas/           Domain request and response schemas
+    services/          Domain business logic and reporting
   migrations/          Alembic environment and schema migrations, including invoice line items
   tests/               Service tests and opt-in PostgreSQL API integration tests
+  Dockerfile            Backend production image
+  docker-compose.yml    Local PostgreSQL and API services
 frontend/
   src/
+    config/            API configuration and shared query keys
     components/        Shared transaction forms and reusable UI components
     pages/             Login, dashboard, master data, inventory, and transaction registers
+    services/          Shared authenticated API client
     styles/            Global, application, and authentication CSS
-docker-compose.yml     Local PostgreSQL, API, and web application
 ```
 
 ### Business transaction behavior
@@ -87,31 +97,31 @@ docker-compose.yml     Local PostgreSQL, API, and web application
 
 These are implemented backend workflows, not a claim that every end-to-end business scenario has been exhaustively tested.
 
-## Run locally with Docker Compose
+## Run the backend with Docker Compose
 
 Prerequisite: Docker with the Compose plugin.
 
-From the repository root:
+From the backend directory:
 
 ```bash
+cd backend
 docker compose up --build
 ```
 
-Compose starts PostgreSQL, applies the Alembic migration, seeds demo data, and starts the API and frontend.
+Compose starts PostgreSQL, applies the Alembic migrations, seeds demo data, and starts the API.
 
-- Web application: <http://localhost:5173>
 - API health endpoint: <http://localhost:8000/health>
 - Interactive API documentation: <http://localhost:8000/api/docs>
-- PostgreSQL host port: `5433` (the backend container connects internally on `5432`)
+- PostgreSQL host port: `5432`
 
 Demo sign-in:
 
 ```text
-Email:    owner@distribuerp.test
+Email:    owner@stockbridge.test
 Password: Owner@123
 ```
 
-Additional development-only roles: `sales@distribuerp.test` / `Sales-Demo@123`, `warehouse@distribuerp.test` / `Warehouse-Demo@123`, `delivery@distribuerp.test` / `Delivery-Demo@123`, `accountant@distribuerp.test` / `Account-Demo@123`, `inventory@distribuerp.test` / `Inventory-Demo@123`, and `purchasing@distribuerp.test` / `Purchase-Demo@123`.
+Additional development-only roles: `sales@stockbridge.test` / `Sales-Demo@123`, `warehouse@stockbridge.test` / `Warehouse-Demo@123`, `delivery@stockbridge.test` / `Delivery-Demo@123`, `accountant@stockbridge.test` / `Account-Demo@123`, `inventory@stockbridge.test` / `Inventory-Demo@123`, and `purchasing@stockbridge.test` / `Purchase-Demo@123`.
 
 These are public development credentials and are not seeded in production. Do not use them or the Compose JWT secret outside a local demo. The PostgreSQL data is kept in the `postgres_data` Docker volume between restarts.
 
@@ -123,27 +133,27 @@ docker compose down
 
 This leaves the database volume in place.
 
-## Run components without Docker
+## Run components separately
 
 ### PostgreSQL
 
 The backend defaults to:
 
 ```text
-postgresql+psycopg://distribuerp:distribuerp@localhost:5432/distribuerp
+postgresql+psycopg://jaseemquraishi@localhost:5432/stock_bridge_db
 ```
 
-Either provision that role and database in a local PostgreSQL installation, or run the Compose database and point the local backend at its host port:
+Either provision that role and database in a local PostgreSQL installation, or run `docker compose up -d db` from `backend/` and point the local backend at its host port:
 
 ```text
-postgresql+psycopg://distribuerp:distribuerp@localhost:5433/distribuerp
+postgresql+psycopg://jaseemquraishi@localhost:5432/stock_bridge_db
 ```
 
 For a local PostgreSQL server, connect as a database administrator and run:
 
 ```sql
-CREATE ROLE distribuerp LOGIN PASSWORD 'distribuerp';
-CREATE DATABASE distribuerp OWNER distribuerp;
+CREATE ROLE jaseemquraishi LOGIN;
+CREATE DATABASE stock_bridge_db OWNER jaseemquraishi;
 ```
 
 Those are development credentials; choose a different password for non-local environments.
@@ -174,19 +184,20 @@ npm install
 npm run dev
 ```
 
-The Vite development server listens on <http://localhost:5173>. `VITE_API_URL` can be set in the frontend environment when the API is hosted somewhere other than `http://localhost:8000`.
+The Vite development server listens on <http://localhost:5173>. Set `VITE_API_URL` to the separately deployed backend URL when it is hosted somewhere other than `http://localhost:8000`.
 
 ## Configuration
 
-Backend settings are read from environment variables. When running commands from `backend/`, settings also load `../.env`. Start with:
+Backend settings are read from environment variables and `backend/.env`. Start with:
 
 ```bash
+cd backend
 cp .env.example .env
 ```
 
 | Variable | Purpose | Development default |
 | --- | --- | --- |
-| `DATABASE_URL` | SQLAlchemy PostgreSQL connection URL | `postgresql+psycopg://distribuerp:distribuerp@localhost:5432/distribuerp` |
+| `DATABASE_URL` | SQLAlchemy PostgreSQL connection URL | `postgresql+psycopg://jaseemquraishi@localhost:5432/stock_bridge_db` |
 | `JWT_SECRET` | Signs access and refresh tokens | `development-only-change-me` |
 | `ACCESS_TOKEN_MINUTES` | Access-token lifetime | `30` |
 | `CORS_ORIGINS` | Comma-separated allowed browser origins | `http://localhost:5173` |
@@ -260,13 +271,13 @@ cd backend
 
 These run service-level cases for money/tax calculations, accepted and rejected goods receipts, credit holds and overrides, stock reservation and cancellation release, invoice-safe cancellation, staged delivery, failed-delivery stock return, invoice posting, duplicate posting, payment advances, later invoice allocation, and expense approval. The latest run passed 34 backend tests and 35 frontend tests; the frontend TypeScript production build passed. 9 PostgreSQL API integration scenarios, including demo-seed reconciliation, returns/reversals, and inventory operations, were skipped because a dedicated `TEST_DATABASE_URL` was not available. Docker is unavailable and local PostgreSQL ports were unreachable in the checked environment.
 
-To run the integration cases against a **dedicated disposable database**, start Compose and create a database whose name ends in `_test`:
+To run the integration cases against a **dedicated disposable database**, start Compose from `backend/` and create a database whose name ends in `_test`:
 
 ```bash
-docker compose up -d db
-docker compose exec db psql -U distribuerp -d postgres -c "CREATE DATABASE distribuerp_test OWNER distribuerp;"
 cd backend
-TEST_DATABASE_URL=postgresql+psycopg://distribuerp:distribuerp@localhost:5433/distribuerp_test .venv/bin/python -m pytest -q
+docker compose up -d db
+docker compose exec db psql -U jaseemquraishi -d postgres -c "CREATE DATABASE stock_bridge_db_test OWNER jaseemquraishi;"
+TEST_DATABASE_URL=postgresql+psycopg://jaseemquraishi@localhost:5432/stock_bridge_db_test .venv/bin/python -m pytest -q
 ```
 
 The integration fixture drops and recreates tables in `TEST_DATABASE_URL` before tests and drops them again at the end. Use only a disposable test database; the fixture refuses database names that do not end in `_test`.
@@ -293,7 +304,7 @@ Integration tests require a reachable PostgreSQL server. The test suite does not
 
 ## Deployment and known limitations
 
-Docker Compose is intended for local development/demo use. No live Railway or Vercel deployment has been completed; there is no verified public application URL. The deployment CLIs and token environment variables were unavailable during the December 1, 2026 deployment attempt. Docker was also unavailable, and PostgreSQL ports 5432/5433 did not respond. A direct local database probe was denied by the command sandbox, so the PostgreSQL integration scenarios and seeded demo totals remain unverified.
+The backend and frontend are deployed independently: use `backend/` as the backend service root and `frontend/` as the Vite frontend service root. Set backend `CORS_ORIGINS` to the deployed frontend origin and frontend `VITE_API_URL` to the deployed backend URL. Backend Docker Compose is intended only for local development/demo use. No live Railway or Vercel deployment has been completed; there is no verified public application URL. The deployment CLIs and token environment variables were unavailable during the December 1, 2026 deployment attempt. Docker and local PostgreSQL were also unavailable. A direct local database probe was denied by the command sandbox, so the PostgreSQL integration scenarios and seeded demo totals remain unverified.
 
 Before any production deployment:
 

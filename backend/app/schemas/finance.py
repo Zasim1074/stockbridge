@@ -1,0 +1,108 @@
+from app.schemas.base import *
+
+class AllocationIn(BaseModel): invoice_id: UUID; amount: Decimal=Field(gt=0)
+class PaymentIn(BaseModel): direction: PaymentDirection; party_id: UUID; amount: Decimal=Field(gt=0); method: str; reference: str|None=None; payment_date: date=Field(default_factory=date.today); allocations: list[AllocationIn]=[]
+class PaymentAllocationsIn(BaseModel): allocations: list[AllocationIn]=Field(min_length=1)
+class ExpenseCategoryIn(BaseModel):
+    name: str=Field(min_length=2,max_length=100)
+    account_id: UUID
+class ExpenseCategoryOut(ORM):
+    id: UUID
+    name: str
+    account_id: UUID
+    is_active: bool
+class ExpenseIn(BaseModel):
+    category_id: UUID
+    payee_id: UUID|None=None
+    description: str=Field(min_length=3,max_length=500)
+    amount: Decimal=Field(gt=0)
+    expense_date: date=Field(default_factory=date.today)
+    method: Literal["cash","bank"]
+    reference: str|None=Field(default=None,max_length=100)
+class ExpenseOut(ORM):
+    id: UUID
+    number: str
+    category_id: UUID
+    payee_id: UUID|None
+    description: str
+    amount: Decimal
+    expense_date: date
+    method: str
+    reference: str|None
+    status: str
+    created_by: UUID
+    approved_by: UUID|None
+    created_at: datetime
+    posted_at: datetime|None
+class AttachmentOut(ORM):
+    id: UUID
+    entity_type: str
+    entity_id: UUID
+    original_name: str
+    content_type: str
+    size_bytes: int
+    uploaded_by: UUID
+    created_at: datetime
+class PaymentAllocationOut(ORM): invoice_id: UUID; amount: Decimal
+class PaymentOut(ORM):
+    id: UUID
+    number: str
+    direction: PaymentDirection
+    party_id: UUID
+    amount: Decimal
+    allocated_amount: Decimal
+    method: str
+    reference: str|None
+    payment_date: date
+    posted_at: datetime
+    created_by: UUID
+    allocations: list[PaymentAllocationOut]
+    is_reversed: bool=False
+class ReturnLineIn(BaseModel): invoice_item_id: UUID; quantity: Decimal=Field(gt=0)
+class ReturnIn(BaseModel):
+    invoice_id: UUID
+    reason: str=Field(min_length=5,max_length=500)
+    items: list[ReturnLineIn]=Field(min_length=1)
+class ReturnInspectionLineIn(BaseModel):
+    return_item_id: UUID
+    disposition: Literal["resalable","damaged","quarantined"]
+    inspection_note: str|None=Field(default=None,max_length=500)
+class ReturnInspectionIn(BaseModel): items: list[ReturnInspectionLineIn]=Field(min_length=1)
+class ReturnItemOut(ORM):
+    id: UUID
+    invoice_item_id: UUID
+    product_id: UUID
+    quantity: Decimal
+    unit_price: Decimal
+    tax_rate: Decimal
+    line_total: Decimal
+    unit_cost: Decimal
+    disposition: str
+    inspection_note: str|None
+class ReturnOut(ORM):
+    id: UUID
+    number: str
+    kind: str
+    invoice_id: UUID
+    party_id: UUID
+    warehouse_id: UUID
+    status: str
+    reason: str
+    total: Decimal
+    applied_amount: Decimal
+    refunded_amount: Decimal
+    created_at: datetime
+    inspected_at: datetime|None
+    posted_at: datetime|None
+    items: list[ReturnItemOut]
+class RefundIn(BaseModel):
+    amount: Decimal=Field(gt=0)
+    method: Literal["cash","bank"]
+    reference: str|None=Field(default=None,max_length=100)
+class ReversalIn(BaseModel): reason: str=Field(min_length=5,max_length=500)
+class ReversalOut(ORM):
+    id: UUID
+    source_type: str
+    source_id: UUID
+    reason: str
+    created_at: datetime
