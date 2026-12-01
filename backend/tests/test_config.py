@@ -19,6 +19,20 @@ def test_normalize_database_url_uses_psycopg3(database_url):
     assert normalized == "postgresql+psycopg://user:p%40ss@db.example:5432/stockbridge"
 
 
+@pytest.mark.parametrize("database_name", ["postgres\n", "postgres%0A", "postgres%0D%0A", "postgres%20"])
+def test_normalize_database_url_removes_database_name_whitespace(database_name):
+    value = f"postgresql://user:p%40ss@db.example:5432/{database_name}?sslmode=require"
+    url = make_url(normalize_database_url(value))
+    assert url.database == "postgres"
+    assert url.password == "p@ss"
+    assert url.query["sslmode"] == "require"
+
+
+def test_normalize_database_url_removes_outer_whitespace():
+    value = "  postgresql://user@db.example:5432/postgres?sslmode=require\r\n"
+    assert make_url(normalize_database_url(value)).query["sslmode"] == "require"
+
+
 def test_normalize_database_url_preserves_psycopg3_url():
     database_url = "postgresql+psycopg://user@db.example:5432/stockbridge"
 

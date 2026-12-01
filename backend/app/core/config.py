@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -7,7 +8,10 @@ from sqlalchemy.engine import make_url
 
 
 def normalize_database_url(database_url: str) -> str:
-    url = make_url(database_url)
+    url = make_url(database_url.strip())
+    if url.database is not None:
+        database = re.sub(r"^(?:%0[9ad]|%20)+|(?:%0[9ad]|%20)+$", "", url.database.strip(), flags=re.IGNORECASE)
+        url = url.set(database=database.strip())
     if url.drivername in {"postgres", "postgresql"}:
         url = url.set(drivername="postgresql+psycopg")
     elif url.drivername != "postgresql+psycopg":
