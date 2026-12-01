@@ -59,7 +59,7 @@ def _delete_refresh_cookie(response: Response) -> None:
 @router.post("/api/v1/auth/login")
 def login(data:s.Login,response:Response,request:Request,db:Session=Depends(get_db)):
     _assert_trusted_auth_origin(request)
-    verify_recaptcha(data.captcha_token,request.client.host if request.client else None)
+    verify_recaptcha(data.captcha_token)
     user=db.scalar(select(m.User).where(m.User.email==data.email.lower()))
     if not user or not verify_password(user.password_hash,data.password) or not user.is_active: raise HTTPException(401,"Invalid credentials")
     access=token(user); refresh=token(user,"refresh",60*24*7)
