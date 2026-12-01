@@ -1,5 +1,6 @@
 from decimal import Decimal
 from types import SimpleNamespace
+from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
@@ -8,6 +9,7 @@ from fastapi import HTTPException
 from app import models as m
 from app import services as svc
 from app.services import finance as finance_services
+from app.services import inventory as inventory_services
 from app.services import purchasing as purchasing_services
 from app.services import sales as sales_services
 
@@ -71,6 +73,93 @@ def test_grn_rejects_receipt_above_remaining_purchase_quantity(monkeypatch):
         svc.approve_grn(db, user, receipt)
     assert error.value.status_code == 422
     assert source.received_qty == Decimal("0")
+
+
+def test_transfer_receipts_can_be_partial_and_complete_with_distinct_journals(monkeypatch):
+    organization_id = uuid4()
+    user = SimpleNamespace(organization_id=organization_id, id=uuid4())
+    items = [
+        SimpleNamespace(id=uuid4(), product_id=uuid4(), quantity=Decimal("10"),
+                        received_qty=Decimal("0"), unit_cost=Decimal("2")),
+        SimpleNamespace(id=uuid4(), product_id=uuid4(), quantity=Decimal("5"),
+                        received_qty=Decimal("0"), unit_cost=Decimal("4")),
+    ]
+    transfer = SimpleNamespace(
+        id=uuid4(), number="TRF-000001", organization_id=organization_id,
+        to_warehouse_id=uuid4(), status="in_transit", items=items,
+        received_at=None, receipts=[],
+    )
+    stocks = {
+        item.product_id: SimpleNamespace(
+            physical_qty=Decimal("0"), average_cost=Decimal("0"), version=0,
+        )
+        for item in items
+    }
+    db = Mock()
+    journal_calls = []
+    audit_calls = []
+    receipt_numbers = iter(("TRR-000001", "TRR-000002"))
+    monkeypatch.setattr(inventory_services, "balance", lambda _db, _org, _warehouse, product: stocks[product])
+    monkeypatch.setattr(inventory_services, "sequence", lambda *_args: next(receipt_numbers))
+    monkeypatch.setattr(inventory_services, "journal", lambda *_args: journal_calls.append(_args))
+    monkeypatch.setattr(inventory_services, "audit", lambda *_args: audit_calls.append(_args))
+
+    first_receipt = inventory_services.receive_stock_transfer(
+        db, user, transfer, {items[0].id: Decimal("3")},
+    )
+
+    assert transfer.status == "partially_received"
+    assert transfer.received_at is None
+    assert items[0].received_qty == Decimal("3")
+    assert items[1].received_qty == Decimal("0")
+    assert stocks[items[0].product_id].physical_qty == Decimal("3")
+    assert len(first_receipt.items) == 1
+    assert journal_calls[0][2] == "warehouse_transfer_receipt"
+    assert journal_calls[0][3] == first_receipt.id
+
+    second_receipt = inventory_services.receive_stock_transfer(
+        db,
+        user,
+        transfer,
+        {items[0].id: Decimal("7"), items[1].id: Decimal("5")},
+    )
+
+    assert transfer.status == "received"
+    assert transfer.received_at is not None
+    assert [item.received_qty for item in items] == [Decimal("10"), Decimal("5")]
+    assert stocks[items[0].product_id].physical_qty == Decimal("10")
+    assert stocks[items[1].product_id].physical_qty == Decimal("5")
+    assert second_receipt.id != first_receipt.id
+    assert len(journal_calls) == 2
+    assert journal_calls[1][3] == second_receipt.id
+    assert len(audit_calls) == 2
+
+
+def test_transfer_receipt_rejects_quantity_above_outstanding_before_stock_changes(monkeypatch):
+    item = SimpleNamespace(
+        id=uuid4(), product_id=uuid4(), quantity=Decimal("2"),
+        received_qty=Decimal("1"), unit_cost=Decimal("2"),
+    )
+    transfer = SimpleNamespace(
+        id=uuid4(), organization_id=uuid4(), to_warehouse_id=uuid4(),
+        status="partially_received", items=[item],
+    )
+    db = Mock()
+    monkeypatch.setattr(
+        inventory_services,
+        "balance",
+        lambda *_args: pytest.fail("Stock must not change for an invalid receipt"),
+    )
+
+    with pytest.raises(HTTPException) as error:
+        inventory_services.receive_stock_transfer(
+            db, SimpleNamespace(organization_id=transfer.organization_id, id=uuid4()),
+            transfer, {item.id: Decimal("2")},
+        )
+
+    assert error.value.status_code == 422
+    assert item.received_qty == Decimal("1")
+    db.add.assert_not_called()
 
 
 def sales_order(*, total="150", quantity="4", status=m.DocStatus.DRAFT):

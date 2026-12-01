@@ -134,21 +134,21 @@ def approval_queue(db:Session=Depends(get_db),user:m.User=Depends(staff_user)):
     )).all():
         pending.append({
             "id":row.id,"kind":"expense","number":row.number,"amount":row.amount,
-            "created_at":row.created_at,"status":row.status,
+            "created_at":row.created_at,"status":row.status,"created_by":row.created_by,
         })
     for row in db.scalars(select(m.StockAdjustment).where(
         m.StockAdjustment.organization_id==user.organization_id,m.StockAdjustment.status=="submitted",
     )).all():
         pending.append({
             "id":row.id,"kind":"stock_adjustment","number":row.number,"amount":None,
-            "created_at":row.created_at,"status":row.status,
+            "created_at":row.created_at,"status":row.status,"created_by":row.created_by,
         })
     for row in db.scalars(select(m.ReturnDocument).where(
         m.ReturnDocument.organization_id==user.organization_id,m.ReturnDocument.status=="inspected",
     )).all():
         pending.append({
             "id":row.id,"kind":f"{row.kind}_return","number":row.number,"amount":row.total,
-            "created_at":row.inspected_at or row.created_at,"status":row.status,
+            "created_at":row.inspected_at or row.created_at,"status":row.status,"created_by":row.created_by,
         })
     return sorted(pending,key=lambda item:item["created_at"],reverse=True)
 

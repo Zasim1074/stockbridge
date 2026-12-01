@@ -4,10 +4,11 @@ import { useState, type FormEvent } from "react";
 import { api } from "../services/apiClient";
 import type { Warehouse } from "../types";
 
-export default function Warehouses() {
+export default function Warehouses({ role = "owner" }: { role?: string }) {
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<Warehouse | null>(null);
   const queryClient = useQueryClient();
+  const canManage = role === "owner" || role === "inventory_manager";
   const { data = [], isLoading, error } = useQuery({
     queryKey: ["warehouses"],
     queryFn: async () => (await api.get("/api/v1/warehouses")).data,
@@ -36,13 +37,13 @@ export default function Warehouses() {
   return (
     <>
       <div className="page-heading"><div><p>Master data</p><h1>Warehouses</h1></div>
-        <button className="primary" onClick={() => { setEditing(null); setCreating(true); }}><Plus size={17} />New warehouse</button>
+        {canManage && <button className="primary" onClick={() => { setEditing(null); setCreating(true); }}><Plus size={17} />New warehouse</button>}
       </div>
       <section className="panel">
         {isLoading ? <div className="loading">Loading warehouses...</div> : error ? <div className="error-box" role="alert">Unable to load warehouses.</div> :
           <div className="table-wrap"><table><thead><tr><th>Code</th><th>Name</th><th>Address</th><th>Actions</th></tr></thead><tbody>
             {data.map((warehouse: Warehouse) => <tr key={warehouse.id}><td>{warehouse.code}</td><td><strong>{warehouse.name}</strong></td>
-              <td>{warehouse.address || "-"}</td><td><button onClick={() => setEditing(warehouse)}>Edit</button></td></tr>)}
+              <td>{warehouse.address || "-"}</td><td>{canManage && <button onClick={() => setEditing(warehouse)}>Edit</button>}</td></tr>)}
           </tbody></table></div>}
       </section>
       {(creating || editing) && <div className="modal-backdrop" onMouseDown={() => { setCreating(false); setEditing(null); }}>

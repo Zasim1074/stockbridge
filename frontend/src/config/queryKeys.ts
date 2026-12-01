@@ -11,6 +11,7 @@ export const queryKeys = {
   inventory: ["inventory"] as const,
   dashboard: ["dashboard"] as const,
   users: ["users"] as const,
+  organization: ["organization"] as const,
   currentUser: ["current-user"] as const,
   returns: ["returns"] as const,
 };

@@ -1,4 +1,5 @@
 from app.services.common import *
+from uuid import uuid4
 
 def dispatch_stock_transfer(db,user,transfer:m.StockTransfer):
     if transfer.status!="draft":
@@ -34,39 +35,86 @@ def dispatch_stock_transfer(db,user,transfer:m.StockTransfer):
     transfer.dispatched_at=m.now()
     audit(db,user,"stock_transfer.dispatch",transfer,{"value":str(total_value)})
 
-def receive_stock_transfer(db,user,transfer:m.StockTransfer):
-    if transfer.status!="in_transit":
+def receive_stock_transfer(db,user,transfer:m.StockTransfer,receipt_quantities=None):
+    if transfer.status not in ("in_transit","partially_received"):
         raise HTTPException(409,"Transfer is not in transit")
+    remaining_by_item={
+        item.id:item.quantity-item.received_qty
+        for item in transfer.items
+        if item.quantity>item.received_qty
+    }
+    if receipt_quantities is None:
+        receipt_quantities=remaining_by_item.copy()
+    if not receipt_quantities:
+        raise HTTPException(409,"Transfer has no outstanding quantities to receive")
+    for item_id,quantity in receipt_quantities.items():
+        remaining=remaining_by_item.get(item_id)
+        if remaining is None:
+            raise HTTPException(422,"Receipt line is not part of this transfer or is already complete")
+        if quantity<=0 or quantity>remaining:
+            raise HTTPException(422,"Receipt quantity must be positive and cannot exceed the outstanding quantity")
+
+    received_at=m.now()
+    receipt=m.StockTransferReceipt(
+        id=uuid4(),
+        organization_id=user.organization_id,
+        transfer_id=transfer.id,
+        number=sequence(db,user.organization_id,"TRR"),
+        received_at=received_at,
+        created_by=user.id,
+    )
+    transfer.receipts.append(receipt)
+    db.add(receipt)
+    db.flush()
     total_value=ZERO
-    for item in transfer.items:
+    receipt_lines=[]
+    for item in sorted(transfer.items,key=lambda line:str(line.id)):
+        quantity=receipt_quantities.get(item.id)
+        if quantity is None:
+            continue
         stock=balance(db,user.organization_id,transfer.to_warehouse_id,item.product_id)
         old_value=stock.physical_qty*stock.average_cost
-        received_value=item.quantity*item.unit_cost
-        stock.physical_qty+=item.quantity
+        received_value=quantity*item.unit_cost
+        stock.physical_qty+=quantity
         stock.average_cost=(old_value+received_value)/stock.physical_qty if stock.physical_qty else ZERO
         stock.version+=1
         value=money(received_value)
         total_value+=value
+        item.received_qty+=quantity
+        receipt_line=m.StockTransferReceiptItem(
+            id=uuid4(),
+            transfer_item_id=item.id,
+            received_qty=quantity,
+        )
+        receipt.items.append(receipt_line)
+        receipt_lines.append(receipt_line)
         db.add(m.StockMovement(
             organization_id=user.organization_id,
             warehouse_id=transfer.to_warehouse_id,
             product_id=item.product_id,
             movement_type="transfer_receipt",
-            quantity=item.quantity,
+            quantity=quantity,
             unit_cost=item.unit_cost,
             source_type="warehouse_transfer_in",
-            source_id=transfer.id,
-            source_item_id=item.id,
+            source_id=receipt.id,
+            source_item_id=receipt_line.id,
             created_by=user.id,
         ))
     if total_value:
-        journal(db,user,"warehouse_transfer_in",transfer.id,f"Receive {transfer.number}",[
+        journal(db,user,"warehouse_transfer_receipt",receipt.id,f"Receive {transfer.number} ({receipt.number})",[
             ("INVENTORY",None,total_value,0),
             ("INVENTORY_TRANSIT",None,0,total_value),
         ])
-    transfer.status="received"
-    transfer.received_at=m.now()
-    audit(db,user,"stock_transfer.receive",transfer,{"value":str(total_value)})
+    complete=all(item.received_qty==item.quantity for item in transfer.items)
+    transfer.status="received" if complete else "partially_received"
+    transfer.received_at=received_at if complete else None
+    audit(db,user,"stock_transfer.receive",transfer,{
+        "receipt_id":str(receipt.id),
+        "receipt_number":receipt.number,
+        "items":[{"transfer_item_id":str(row.transfer_item_id),"received_qty":str(row.received_qty)} for row in receipt_lines],
+        "value":str(total_value),
+    })
+    return receipt
 
 def approve_stock_adjustment(db,user,adjustment:m.StockAdjustment):
     if adjustment.status!="submitted":

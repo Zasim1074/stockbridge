@@ -11,11 +11,11 @@ type Invoice = { id: string; number: string; party_id: string; outstanding: numb
 type ReturnItem = { id: string; invoice_item_id: string; product_id: string; quantity: number; disposition: string; inspection_note?: string | null };
 type ReturnDocument = {
   id: string; number: string; invoice_id: string; status: string; reason: string;
-  total: number; applied_amount: number; refunded_amount: number; items: ReturnItem[];
+  total: number; applied_amount: number; refunded_amount: number; created_by: string; items: ReturnItem[];
 };
 type Product = { id: string; sku: string; name: string };
 
-export default function Returns({ kind }: { kind: ReturnKind }) {
+export default function Returns({ kind, role = "owner", userId }: { kind: ReturnKind; role?: string; userId?: string }) {
   const [creating, setCreating] = useState(false);
   const [invoiceId, setInvoiceId] = useState("");
   const [reason, setReason] = useState("");
@@ -26,6 +26,10 @@ export default function Returns({ kind }: { kind: ReturnKind }) {
   const [refundMethod, setRefundMethod] = useState<"cash" | "bank">("bank");
   const [errorMessage, setErrorMessage] = useState("");
   const queryClient = useQueryClient();
+  const canCreate = role === "owner" || role === (kind === "sales" ? "sales_manager" : "purchase_manager");
+  const canInspect = role === "owner" || role === "inventory_manager";
+  const canApprove = role === "owner" || role === (kind === "sales" ? "sales_manager" : "purchase_manager");
+  const canRefund = role === "owner" || role === "accountant";
   const invoices = useQuery({
     queryKey: queryKeys.invoices(kind),
     queryFn: async () => (await api.get("/api/v1/invoices", { params: { kind } })).data as Invoice[],
@@ -103,7 +107,7 @@ export default function Returns({ kind }: { kind: ReturnKind }) {
   return <>
     <div className="page-heading">
       <div><p>Operations</p><h1>{kind === "sales" ? "Sales returns / credit notes" : "Purchase returns / debit notes"}</h1></div>
-      <button className="primary" onClick={() => { setErrorMessage(""); setCreating(true); }}>Create return</button>
+      {canCreate && <button className="primary" onClick={() => { setErrorMessage(""); setCreating(true); }}>Create return</button>}
     </div>
     {errorMessage && <div className="error-box" role="alert">{errorMessage}</div>}
     <section className="panel">
@@ -121,11 +125,11 @@ export default function Returns({ kind }: { kind: ReturnKind }) {
                 <td>₹{document.total.toFixed(2)}</td>
                 <td><span className={`badge ${statusVariant(document.status)}`}>{document.status}</span></td>
                 <td className="row-actions">
-                  {document.status === "submitted" && <button onClick={() => { setErrorMessage(""); setInspection(document); }}>Inspect</button>}
-                  {document.status === "inspected" && <button disabled={approveReturn.isPending} onClick={() => {
+                  {canInspect && document.status === "submitted" && <button onClick={() => { setErrorMessage(""); setInspection(document); }}>Inspect</button>}
+                  {canApprove && (role === "owner" || document.created_by !== userId) && document.status === "inspected" && <button disabled={approveReturn.isPending} onClick={() => {
                     if (window.confirm(`Approve and post ${document.number}? This updates stock and the ledger.`)) approveReturn.mutate(document.id);
                   }}>Approve &amp; post</button>}
-                  {kind === "sales" && document.status === "posted" && creditAvailable > 0 &&
+                  {canRefund && kind === "sales" && document.status === "posted" && creditAvailable > 0 &&
                     <button onClick={() => { setErrorMessage(""); setRefund(document); setRefundAmount(creditAvailable.toFixed(2)); }}>Refund ₹{creditAvailable.toFixed(2)}</button>}
                 </td>
               </tr>;

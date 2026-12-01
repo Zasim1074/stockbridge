@@ -14,8 +14,10 @@ def test_customer_cannot_read_organization_operational_data_but_can_use_support(
         with TestClient(app) as client:
             products = client.get("/api/v1/products")
             faqs = client.get("/api/v1/support/faqs")
+            organization = client.get("/api/v1/organization")
     finally:
         app.dependency_overrides.pop(current_user, None)
 
     assert products.status_code == 403
     assert faqs.status_code == 200
+    assert organization.status_code == 403

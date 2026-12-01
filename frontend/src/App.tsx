@@ -1,6 +1,6 @@
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
-import { LayoutDashboard, Package, Users, ShoppingCart, Warehouse, ReceiptText, CreditCard, Truck, Menu, Building2, ClipboardList, BarChart3, Shield, ScrollText, RotateCcw, Boxes, Wallet, CheckCheck, LifeBuoy, ChevronUp } from "lucide-react";
+import { LayoutDashboard, Package, Users, ShoppingCart, Warehouse, ReceiptText, CreditCard, Truck, Menu, Building2, ClipboardList, BarChart3, Shield, ScrollText, RotateCcw, Boxes, Wallet, CheckCheck, LifeBuoy, ChevronUp, Settings } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, clearAccessToken, refreshAccessToken, sessionErrorMessage } from "./services/apiClient";
 import Login from "./pages/Login";
@@ -17,6 +17,7 @@ const Documents = lazy(() => import("./pages/Documents"));
 const Warehouses = lazy(() => import("./pages/Warehouses"));
 const Reports = lazy(() => import("./pages/Reports"));
 const AdminUsers = lazy(() => import("./pages/Users"));
+const OrganizationSettings = lazy(() => import("./pages/OrganizationSettings"));
 const Audit = lazy(() => import("./pages/Audit"));
 const Returns = lazy(() => import("./pages/Returns"));
 const StockOperations = lazy(() => import("./pages/StockOperations"));
@@ -58,7 +59,7 @@ const pageRoles: Record<string, readonly string[]> = {
   "/warehouses": ["inventory_manager", "warehouse_staff"],
   "/sales": ["sales_manager", "salesperson"],
   "/sales-invoices": ["sales_manager", "accountant"],
-  "/deliveries": ["sales_manager", "warehouse_staff", "delivery_person"],
+  "/deliveries": ["sales_manager", "warehouse_staff", "delivery_person", "accountant"],
   "/payments": ["accountant", "delivery_person"],
   "/expenses": ["accountant", "purchase_manager", "sales_manager"],
   "/approvals": ["accountant", "purchase_manager", "sales_manager", "inventory_manager"],
@@ -76,7 +77,7 @@ function Shell({ onSignOut }: { onSignOut: (notice?: string) => void }) {
   const [profileMenu, setProfileMenu] = useState(false);
   const currentUser = useQuery({
     queryKey: queryKeys.currentUser,
-    queryFn: async () => (await api.get("/api/v1/auth/me")).data as { role: string; full_name: string; email: string },
+    queryFn: async () => (await api.get("/api/v1/auth/me")).data as { id: string; role: string; full_name: string; email: string },
   });
   const logout = async () => {
     setProfileMenu(false);
@@ -98,7 +99,11 @@ function Shell({ onSignOut }: { onSignOut: (notice?: string) => void }) {
   const canAccess = (path: string) => profile.role === "owner" || (pageRoles[path]?.includes(profile.role) ?? false);
   const items = [
     ...navigation.filter(({ to }) => canAccess(to)),
-    ...(profile.role === "owner" ? [{ to: "/users", label: "Users", icon: Shield }, { to: "/audit", label: "Audit log", icon: ScrollText }] : []),
+    ...(profile.role === "owner" ? [
+      { to: "/organization", label: "Organization settings", icon: Settings },
+      { to: "/users", label: "Users", icon: Shield },
+      { to: "/audit", label: "Audit log", icon: ScrollText },
+    ] : []),
   ];
   const authorizedPage = (path: string, element: ReactNode) => canAccess(path)
     ? element
@@ -127,24 +132,25 @@ function Shell({ onSignOut }: { onSignOut: (notice?: string) => void }) {
           <Suspense fallback={<div className="loading" role="status">Loading page...</div>}>
           <Routes>
             <Route path="/" element={authorizedPage("/", <Dashboard role={profile.role} />)} />
-            <Route path="/parties" element={authorizedPage("/parties", <Parties />)} />
-            <Route path="/products" element={authorizedPage("/products", <Products />)} />
+            <Route path="/parties" element={authorizedPage("/parties", <Parties role={profile.role} />)} />
+            <Route path="/products" element={authorizedPage("/products", <Products role={profile.role} />)} />
             <Route path="/inventory" element={authorizedPage("/inventory", <Inventory />)} />
-            <Route path="/inventory-operations" element={authorizedPage("/inventory-operations", <StockOperations />)} />
-            <Route path="/warehouses" element={authorizedPage("/warehouses", <Warehouses />)} />
-            <Route path="/purchases" element={authorizedPage("/purchases", <Documents kind="purchase" />)} />
-            <Route path="/goods-receipts" element={authorizedPage("/goods-receipts", <Documents kind="goods-receipts" />)} />
-            <Route path="/purchase-invoices" element={authorizedPage("/purchase-invoices", <Documents kind="purchase-invoices" />)} />
-            <Route path="/sales" element={authorizedPage("/sales", <Documents kind="sales" />)} />
-            <Route path="/sales-invoices" element={authorizedPage("/sales-invoices", <Documents kind="sales-invoices" />)} />
-            <Route path="/deliveries" element={authorizedPage("/deliveries", <Documents kind="deliveries" />)} />
-            <Route path="/payments" element={authorizedPage("/payments", <Documents kind="payments" />)} />
-            <Route path="/expenses" element={authorizedPage("/expenses", <Expenses />)} />
-            <Route path="/approvals" element={authorizedPage("/approvals", <Approvals />)} />
+            <Route path="/inventory-operations" element={authorizedPage("/inventory-operations", <StockOperations role={profile.role} userId={profile.id} />)} />
+            <Route path="/warehouses" element={authorizedPage("/warehouses", <Warehouses role={profile.role} />)} />
+            <Route path="/purchases" element={authorizedPage("/purchases", <Documents kind="purchase" role={profile.role} />)} />
+            <Route path="/goods-receipts" element={authorizedPage("/goods-receipts", <Documents kind="goods-receipts" role={profile.role} />)} />
+            <Route path="/purchase-invoices" element={authorizedPage("/purchase-invoices", <Documents kind="purchase-invoices" role={profile.role} />)} />
+            <Route path="/sales" element={authorizedPage("/sales", <Documents kind="sales" role={profile.role} />)} />
+            <Route path="/sales-invoices" element={authorizedPage("/sales-invoices", <Documents kind="sales-invoices" role={profile.role} />)} />
+            <Route path="/deliveries" element={authorizedPage("/deliveries", <Documents kind="deliveries" role={profile.role} />)} />
+            <Route path="/payments" element={authorizedPage("/payments", <Documents kind="payments" role={profile.role} />)} />
+            <Route path="/expenses" element={authorizedPage("/expenses", <Expenses role={profile.role} userId={profile.id} />)} />
+            <Route path="/approvals" element={authorizedPage("/approvals", <Approvals role={profile.role} userId={profile.id} />)} />
             <Route path="/reports" element={authorizedPage("/reports", <Reports />)} />
-            <Route path="/sales-returns" element={authorizedPage("/sales-returns", <Returns kind="sales" />)} />
-            <Route path="/purchase-returns" element={authorizedPage("/purchase-returns", <Returns kind="purchase" />)} />
+            <Route path="/sales-returns" element={authorizedPage("/sales-returns", <Returns kind="sales" role={profile.role} userId={profile.id} />)} />
+            <Route path="/purchase-returns" element={authorizedPage("/purchase-returns", <Returns kind="purchase" role={profile.role} userId={profile.id} />)} />
             <Route path="/users" element={ownerOnly(<AdminUsers />)} />
+            <Route path="/organization" element={ownerOnly(<OrganizationSettings />)} />
             <Route path="/audit" element={ownerOnly(<Audit />)} />
             <Route path="/support" element={authorizedPage("/support", <Support role={profile.role} />)} />
             <Route path="*" element={<Navigate to="/" />} />

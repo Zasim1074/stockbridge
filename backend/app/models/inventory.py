@@ -21,13 +21,39 @@ class StockTransfer(Base):
     dispatched_at: Mapped[datetime|None]=mapped_column(DateTime(timezone=True))
     received_at: Mapped[datetime|None]=mapped_column(DateTime(timezone=True))
     items: Mapped[list["StockTransferItem"]]=relationship(cascade="all, delete-orphan", lazy="selectin")
+    receipts: Mapped[list["StockTransferReceipt"]]=relationship(cascade="all, delete-orphan", lazy="selectin")
 class StockTransferItem(Base):
-    __tablename__="stock_transfer_items"; __table_args__=(UniqueConstraint("transfer_id","product_id"), CheckConstraint("quantity > 0 AND unit_cost >= 0"))
+    __tablename__="stock_transfer_items"; __table_args__=(
+        UniqueConstraint("transfer_id","product_id"),
+        CheckConstraint("quantity > 0 AND unit_cost >= 0"),
+        CheckConstraint("received_qty >= 0 AND received_qty <= quantity",name="ck_stock_transfer_items_received_range"),
+    )
     id: Mapped[uuid.UUID]=mapped_column(UUID(as_uuid=True), primary_key=True, default=uid)
     transfer_id: Mapped[uuid.UUID]=mapped_column(ForeignKey("stock_transfers.id", ondelete="CASCADE"), index=True)
     product_id: Mapped[uuid.UUID]=mapped_column(ForeignKey("products.id"))
     quantity: Mapped[Decimal]=mapped_column(Quantity)
     unit_cost: Mapped[Decimal]=mapped_column(Numeric(18,4), default=0)
+    received_qty: Mapped[Decimal]=mapped_column(Quantity, default=0)
+
+class StockTransferReceipt(Base):
+    __tablename__="stock_transfer_receipts"; __table_args__=(UniqueConstraint("organization_id","number",name="uq_stock_transfer_receipt_org_number"),)
+    id: Mapped[uuid.UUID]=mapped_column(UUID(as_uuid=True), primary_key=True, default=uid)
+    organization_id: Mapped[uuid.UUID]=mapped_column(ForeignKey("organizations.id"), index=True)
+    transfer_id: Mapped[uuid.UUID]=mapped_column(ForeignKey("stock_transfers.id"), index=True)
+    number: Mapped[str]=mapped_column(String(40))
+    received_at: Mapped[datetime]=mapped_column(DateTime(timezone=True), default=now)
+    created_by: Mapped[uuid.UUID]=mapped_column(ForeignKey("users.id"))
+    items: Mapped[list["StockTransferReceiptItem"]]=relationship(cascade="all, delete-orphan", lazy="selectin")
+
+class StockTransferReceiptItem(Base):
+    __tablename__="stock_transfer_receipt_items"; __table_args__=(
+        UniqueConstraint("receipt_id","transfer_item_id",name="uq_stock_transfer_receipt_item"),
+        CheckConstraint("received_qty > 0",name="ck_stock_transfer_receipt_item_received_qty"),
+    )
+    id: Mapped[uuid.UUID]=mapped_column(UUID(as_uuid=True), primary_key=True, default=uid)
+    receipt_id: Mapped[uuid.UUID]=mapped_column(ForeignKey("stock_transfer_receipts.id", ondelete="CASCADE"), index=True)
+    transfer_item_id: Mapped[uuid.UUID]=mapped_column(ForeignKey("stock_transfer_items.id"), index=True)
+    received_qty: Mapped[Decimal]=mapped_column(Quantity)
 
 class StockAdjustment(Base):
     __tablename__="stock_adjustments"; __table_args__=(UniqueConstraint("organization_id","number"),)

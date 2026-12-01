@@ -1,23 +1,27 @@
 import { useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import Modal from "../components/Modal";
 import { api, apiErrorMessage } from "../services/apiClient";
 import { queryKeys } from "../config/queryKeys";
 import type { Product, Warehouse } from "../types";
 
 type Tab = "transfers" | "adjustments" | "counts";
-type Transfer = { id: string; number: string; status: string; from_warehouse_id: string; to_warehouse_id: string; items: Array<{ product_id: string; quantity: number }> };
-type Adjustment = { id: string; number: string; status: string; warehouse_id: string; reason: string; items: Array<{ product_id: string; quantity_delta: number; blocked_delta: number; disposition: string }> };
+type TransferItem = { id: string; product_id: string; quantity: number; received_qty: number };
+type Transfer = { id: string; number: string; status: string; from_warehouse_id: string; to_warehouse_id: string; items: TransferItem[] };
+type Adjustment = { id: string; number: string; status: string; warehouse_id: string; reason: string; created_by: string; items: Array<{ product_id: string; quantity_delta: number; blocked_delta: number; disposition: string }> };
 type StockCount = { id: string; number: string; status: string; warehouse_id: string; items: Array<{ id: string; product_id: string; snapshot_qty: number; counted_qty: number }> };
 type ReorderSuggestion = { sku: string; product: string; warehouse: string; available: number; reorder_point: number; suggested_quantity: number };
 
-export default function StockOperations() {
+export default function StockOperations({ role = "owner", userId }: { role?: string; userId?: string }) {
   const [tab, setTab] = useState<Tab>("transfers");
   const [errorMessage, setErrorMessage] = useState("");
+  const [receivingTransfer, setReceivingTransfer] = useState<Transfer | null>(null);
   const [lineIds, setLineIds] = useState([0]);
   const nextLineId = useRef(1);
   const activeTab = useRef(tab);
   const formRef = useRef<HTMLFormElement>(null);
   const queryClient = useQueryClient();
+  const canApprove = role === "owner" || role === "inventory_manager";
   const warehouses = useQuery({ queryKey: queryKeys.warehouses, queryFn: async () => (await api.get("/api/v1/warehouses")).data as Warehouse[] });
   const products = useQuery({ queryKey: queryKeys.products, queryFn: async () => (await api.get("/api/v1/products", { params: { size: 100 } })).data.items as Product[] });
   const transfers = useQuery({ queryKey: ["stock-transfers"], queryFn: async () => (await api.get("/api/v1/inventory/transfers")).data as Transfer[] });
@@ -28,9 +32,10 @@ export default function StockOperations() {
   const addLine = () => setLineIds((current) => [...current, nextLineId.current++]);
   const removeLine = (id: number) => setLineIds((current) => current.length > 1 ? current.filter((lineId) => lineId !== id) : current);
   const mutation = useMutation({
-    mutationFn: async ({ path, body }: { path: string; body: object; tab: Tab }) => api.post(path, body),
+    mutationFn: async ({ path, body }: { path: string; body: object; tab: Tab; closeReceive?: boolean }) => api.post(path, body),
     onSuccess: async (_result, variables) => {
       setErrorMessage("");
+      if (variables.closeReceive) setReceivingTransfer(null);
       if (activeTab.current === variables.tab) {
         formRef.current?.reset();
         resetLines();
@@ -113,6 +118,30 @@ export default function StockOperations() {
     setErrorMessage("");
     mutation.mutate({ path, body: {}, tab });
   }}>{label}</button>;
+  function submitReceipt(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!receivingTransfer) return;
+    const form = new FormData(event.currentTarget);
+    const items = receivingTransfer.items.flatMap((item) => {
+      const rawQuantity = String(form.get(item.id) ?? "").trim();
+      return rawQuantity ? [{ transfer_item_id: item.id, quantity: Number(rawQuantity) }] : [];
+    });
+    if (!items.length) {
+      setErrorMessage("Enter a quantity for at least one transfer line.");
+      return;
+    }
+    if (items.some((item) => !Number.isFinite(item.quantity) || item.quantity <= 0)) {
+      setErrorMessage("Receipt quantities must be positive valid numbers.");
+      return;
+    }
+    setErrorMessage("");
+    mutation.mutate({
+      path: `/api/v1/inventory/transfers/${receivingTransfer.id}/receive`,
+      body: { items },
+      tab: "transfers",
+      closeReceive: true,
+    });
+  }
 
   return <>
     <div className="page-heading"><div><p>Stock control</p><h1>Inventory operations</h1></div></div>
@@ -149,8 +178,21 @@ export default function StockOperations() {
       </>}
       <button className="primary" disabled={mutation.isPending || !warehouses.data?.length || !products.data?.length}>{mutation.isPending ? "Saving..." : tab==="transfers" ? "Create transfer" : tab==="adjustments" ? "Submit for approval" : "Create count"}</button>
     </form>
-    {tab==="transfers" && <section className="panel"><div className="panel-heading"><div><span>Movement register</span><h2>Warehouse transfers</h2></div></div>{transfers.isLoading ? <div className="loading">Loading transfers...</div> : transfers.error ? <div className="error-box" role="alert">Unable to load transfers.</div> : !transfers.data?.length ? <div className="empty">No transfers yet. Create one when stock needs to move between warehouses.</div> : <div className="table-wrap"><table><thead><tr><th>Transfer</th><th>From</th><th>To</th><th>Items</th><th>Status</th><th>Action</th></tr></thead><tbody>{transfers.data.map((row) => <tr key={row.id}><td>{row.number}</td><td>{warehouseName(row.from_warehouse_id)}</td><td>{warehouseName(row.to_warehouse_id)}</td><td>{row.items.map((item) => `${productName(item.product_id)} × ${item.quantity}`).join(", ")}</td><td><span className="badge">{row.status.replaceAll("_", " ")}</span></td><td>{row.status==="draft"?action(`/api/v1/inventory/transfers/${row.id}/dispatch`,"Dispatch"):row.status==="in_transit"?action(`/api/v1/inventory/transfers/${row.id}/receive`,"Receive"): "—"}</td></tr>)}</tbody></table></div>}</section>}
-    {tab==="adjustments" && <section className="panel"><div className="panel-heading"><div><span>Approval register</span><h2>Stock adjustments</h2></div></div>{adjustments.isLoading ? <div className="loading">Loading adjustments...</div> : adjustments.error ? <div className="error-box" role="alert">Unable to load adjustments.</div> : !adjustments.data?.length ? <div className="empty">No adjustments are awaiting action.</div> : <div className="table-wrap"><table><thead><tr><th>Adjustment</th><th>Warehouse</th><th>Reason</th><th>Changes</th><th>Status</th><th>Action</th></tr></thead><tbody>{adjustments.data.map((row) => <tr key={row.id}><td>{row.number}</td><td>{warehouseName(row.warehouse_id)}</td><td>{row.reason}</td><td>{row.items.map((item) => `${productName(item.product_id)}: ${item.quantity_delta} physical, ${item.blocked_delta} blocked`).join("; ")}</td><td><span className="badge">{row.status}</span></td><td>{row.status==="submitted"?action(`/api/v1/inventory/adjustments/${row.id}/approve`,"Approve"): "—"}</td></tr>)}</tbody></table></div>}</section>}
-    {tab==="counts" && <section className="panel"><div className="panel-heading"><div><span>Reconciliation register</span><h2>Physical counts</h2></div></div>{counts.isLoading ? <div className="loading">Loading counts...</div> : counts.error ? <div className="error-box" role="alert">Unable to load counts.</div> : !counts.data?.length ? <div className="empty">No physical counts have been started.</div> : <div className="table-wrap"><table><thead><tr><th>Count</th><th>Warehouse</th><th>Product</th><th>Snapshot</th><th>Counted</th><th>Status</th><th>Action</th></tr></thead><tbody>{counts.data.flatMap((row) => row.items.map((item) => <tr key={`${row.id}-${item.id}`}><td>{row.number}</td><td>{warehouseName(row.warehouse_id)}</td><td>{productName(item.product_id)}</td><td>{item.snapshot_qty}</td><td>{item.counted_qty}</td><td><span className="badge">{row.status}</span></td><td>{row.status==="counting"?action(`/api/v1/inventory/counts/${row.id}/reconcile`,"Reconcile"): "—"}</td></tr>))}</tbody></table></div>}</section>}
+    {tab==="transfers" && <section className="panel"><div className="panel-heading"><div><span>Movement register</span><h2>Warehouse transfers</h2></div></div>{transfers.isLoading ? <div className="loading">Loading transfers...</div> : transfers.error ? <div className="error-box" role="alert">Unable to load transfers.</div> : !transfers.data?.length ? <div className="empty">No transfers yet. Create one when stock needs to move between warehouses.</div> : <div className="table-wrap"><table><thead><tr><th>Transfer</th><th>From</th><th>To</th><th>Items received / planned</th><th>Status</th><th>Action</th></tr></thead><tbody>{transfers.data.map((row) => <tr key={row.id}><td>{row.number}</td><td>{warehouseName(row.from_warehouse_id)}</td><td>{warehouseName(row.to_warehouse_id)}</td><td>{row.items.map((item) => `${productName(item.product_id)} × ${item.received_qty}/${item.quantity}`).join(", ")}</td><td><span className="badge">{row.status.replaceAll("_", " ")}</span></td><td>{row.status==="draft"&&canApprove?action(`/api/v1/inventory/transfers/${row.id}/dispatch`,"Dispatch"):["in_transit","partially_received"].includes(row.status)?<button disabled={mutation.isPending} onClick={() => { setErrorMessage(""); setReceivingTransfer(row); }}>Receive</button>: "—"}</td></tr>)}</tbody></table></div>}</section>}
+    {tab==="adjustments" && <section className="panel"><div className="panel-heading"><div><span>Approval register</span><h2>Stock adjustments</h2></div></div>{adjustments.isLoading ? <div className="loading">Loading adjustments...</div> : adjustments.error ? <div className="error-box" role="alert">Unable to load adjustments.</div> : !adjustments.data?.length ? <div className="empty">No adjustments are awaiting action.</div> : <div className="table-wrap"><table><thead><tr><th>Adjustment</th><th>Warehouse</th><th>Reason</th><th>Changes</th><th>Status</th><th>Action</th></tr></thead><tbody>{adjustments.data.map((row) => <tr key={row.id}><td>{row.number}</td><td>{warehouseName(row.warehouse_id)}</td><td>{row.reason}</td><td>{row.items.map((item) => `${productName(item.product_id)}: ${item.quantity_delta} physical, ${item.blocked_delta} blocked`).join("; ")}</td><td><span className="badge">{row.status}</span></td><td>{row.status==="submitted"&&canApprove&&(role==="owner"||row.created_by!==userId)?action(`/api/v1/inventory/adjustments/${row.id}/approve`,"Approve"): "—"}</td></tr>)}</tbody></table></div>}</section>}
+    {tab==="counts" && <section className="panel"><div className="panel-heading"><div><span>Reconciliation register</span><h2>Physical counts</h2></div></div>{counts.isLoading ? <div className="loading">Loading counts...</div> : counts.error ? <div className="error-box" role="alert">Unable to load counts.</div> : !counts.data?.length ? <div className="empty">No physical counts have been started.</div> : <div className="table-wrap"><table><thead><tr><th>Count</th><th>Warehouse</th><th>Product</th><th>Snapshot</th><th>Counted</th><th>Status</th><th>Action</th></tr></thead><tbody>{counts.data.flatMap((row) => row.items.map((item) => <tr key={`${row.id}-${item.id}`}><td>{row.number}</td><td>{warehouseName(row.warehouse_id)}</td><td>{productName(item.product_id)}</td><td>{item.snapshot_qty}</td><td>{item.counted_qty}</td><td><span className="badge">{row.status}</span></td><td>{row.status==="counting"&&canApprove?action(`/api/v1/inventory/counts/${row.id}/reconcile`,"Reconcile"): "—"}</td></tr>))}</tbody></table></div>}</section>}
+    {receivingTransfer && <Modal title={`Receive ${receivingTransfer.number}`} onClose={() => setReceivingTransfer(null)}>
+      <form className="workflow-form" onSubmit={submitReceipt}>
+        <p>Enter the quantities received now. Leave remaining products blank to receive them later.</p>
+        {receivingTransfer.items.filter((item) => item.quantity > item.received_qty).map((item) => {
+          const remaining = item.quantity - item.received_qty;
+          return <label key={item.id}>{productName(item.product_id)} · remaining {remaining}
+            <input aria-label={`Receive ${productName(item.product_id)}`} name={item.id} type="number" min="0.0001" max={remaining} step="0.0001" />
+          </label>;
+        })}
+        {errorMessage && <div className="form-error" role="alert">{errorMessage}</div>}
+        <div className="modal-actions"><button type="submit" className="primary" disabled={mutation.isPending}>{mutation.isPending ? "Receiving..." : "Post receipt"}</button></div>
+      </form>
+    </Modal>}
   </>;
 }

@@ -15,6 +15,7 @@ import Returns from "../pages/Returns";
 import StockOperations from "../pages/StockOperations";
 import Expenses from "../pages/Expenses";
 import Approvals from "../pages/Approvals";
+import OrganizationSettings from "../pages/OrganizationSettings";
 import { renderApp } from "../test/render";
 
 vi.mock("../services/apiClient", () => ({
@@ -50,6 +51,18 @@ describe("dashboard", () => {
 });
 
 describe("parties", () => {
+  it("hides party create and edit actions from warehouse staff", async () => {
+    vi.mocked(api.get).mockResolvedValue({
+      data: { items: [{ id: "p1", code: "C1", name: "Metro Retail", kind: "customer", credit_limit: 500, credit_days: 30, is_active: true }] },
+    } as never);
+
+    renderApp(<Parties role="warehouse_staff" />);
+
+    expect(await screen.findByText("Metro Retail")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /new party/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
+  });
+
   it("lists and searches parties", async () => {
     const user = userEvent.setup();
     vi.mocked(api.get).mockResolvedValue({
@@ -304,6 +317,37 @@ describe("returns", () => {
 });
 
 describe("inventory operations", () => {
+  it("submits a partial transfer receipt for selected lines", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.get).mockImplementation(async (url) => {
+      if (url === "/api/v1/warehouses") return { data: [
+        { id: "wh-1", code: "MAIN", name: "Main Warehouse" },
+        { id: "wh-2", code: "EAST", name: "East Warehouse" },
+      ] } as never;
+      if (url === "/api/v1/products") return { data: { items: [
+        { id: "product-1", sku: "RICE-1", name: "Rice" },
+      ] } } as never;
+      if (url === "/api/v1/inventory/transfers") return { data: [{
+        id: "transfer-1", number: "TRF-000001", status: "in_transit",
+        from_warehouse_id: "wh-1", to_warehouse_id: "wh-2",
+        items: [{ id: "transfer-line-1", product_id: "product-1", quantity: 10, received_qty: 2 }],
+      }] } as never;
+      return { data: [] } as never;
+    });
+    vi.mocked(api.post).mockResolvedValue({ data: {} } as never);
+
+    renderApp(<StockOperations />);
+    expect(await screen.findByText("Rice × 2/10")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Receive" }));
+    await user.type(await screen.findByLabelText("Receive Rice"), "3");
+    await user.click(screen.getByRole("button", { name: "Post receipt" }));
+
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith(
+      "/api/v1/inventory/transfers/transfer-1/receive",
+      { items: [{ transfer_item_id: "transfer-line-1", quantity: 3 }] },
+    ));
+  });
+
   it("creates multi-product transfers, adjustments, and physical counts", async () => {
     const user = userEvent.setup();
     vi.mocked(api.get).mockImplementation(async (url) => {
@@ -410,6 +454,30 @@ describe("expense management", () => {
 });
 
 describe("approval queue", () => {
+  it("does not offer an approval to the submitting manager", async () => {
+    vi.mocked(api.get).mockResolvedValue({ data: [{
+      id: "expense-1", kind: "expense", number: "EXP-000001", amount: 125,
+      created_at: "2026-01-01T10:00:00Z", status: "submitted", created_by: "user-1",
+    }] } as never);
+
+    renderApp(<Approvals role="sales_manager" userId="user-1" />);
+
+    expect(await screen.findByText("EXP-000001")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Approve and post" })).not.toBeInTheDocument();
+  });
+
+  it("does not offer stock adjustment approval to its submitting inventory manager", async () => {
+    vi.mocked(api.get).mockResolvedValue({ data: [{
+      id: "adjustment-1", kind: "stock_adjustment", number: "ADJ-000001", amount: null,
+      created_at: "2026-01-01T10:00:00Z", status: "submitted", created_by: "user-2",
+    }] } as never);
+
+    renderApp(<Approvals role="inventory_manager" userId="user-2" />);
+
+    expect(await screen.findByText("ADJ-000001")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Approve and post" })).not.toBeInTheDocument();
+  });
+
   it("posts an expense approval and refreshes the queue", async () => {
     const user = userEvent.setup();
     vi.mocked(api.get).mockResolvedValue({ data: [{
@@ -423,6 +491,30 @@ describe("approval queue", () => {
     await user.click(screen.getByRole("button", { name: "Approve and post" }));
 
     await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/v1/expenses/expense-1/approve"));
+  });
+});
+
+describe("organization settings", () => {
+  it("loads and saves company identity and timezone", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.get).mockResolvedValue({ data: {
+      id: "org-1", name: "Old Company", gstin: null, timezone: "UTC",
+    } } as never);
+    vi.mocked(api.put).mockResolvedValue({ data: {} } as never);
+
+    renderApp(<OrganizationSettings />);
+    await screen.findByDisplayValue("Old Company");
+    await user.clear(screen.getByLabelText("Company name"));
+    await user.type(screen.getByLabelText("Company name"), "New Company");
+    await user.type(screen.getByLabelText("GSTIN (optional)"), "27AAAAA0000A1Z5");
+    await user.clear(screen.getByLabelText("Timezone"));
+    await user.type(screen.getByLabelText("Timezone"), "Asia/Kolkata");
+    await user.click(screen.getByRole("button", { name: "Save settings" }));
+
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith("/api/v1/organization", {
+      name: "New Company", gstin: "27AAAAA0000A1Z5", timezone: "Asia/Kolkata",
+    }));
+    expect(await screen.findByRole("status")).toHaveTextContent("Organization settings saved.");
   });
 });
 
@@ -466,6 +558,20 @@ describe("operations lists", () => {
     expect(await screen.findByRole("heading", { name: title })).toBeInTheDocument();
     expect(await screen.findByText("DOC-001")).toBeInTheDocument();
     expect(api.get).toHaveBeenCalledWith(endpoint);
+  });
+
+  it("hides payment creation, allocation, and reversal from delivery staff", async () => {
+    vi.mocked(api.get).mockResolvedValue({ data: [{
+      id: "payment-1", number: "REC-000001", status: "posted", amount: 100,
+      allocated_amount: 25, direction: "receipt", is_reversed: false,
+    }] } as never);
+
+    renderApp(<Documents kind="payments" role="delivery_person" />);
+
+    expect(await screen.findByText("REC-000001")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /new payment/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Allocate" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reverse" })).not.toBeInTheDocument();
   });
 
   describe("finance reports", () => {

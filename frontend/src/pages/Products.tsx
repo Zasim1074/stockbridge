@@ -4,12 +4,13 @@ import { useState, type FormEvent } from "react";
 import { api } from "../services/apiClient";
 import type { Product } from "../types";
 
-export default function Products() {
+export default function Products({ role = "owner" }: { role?: string }) {
   const [search, setSearch] = useState("");
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<Product | null>(null);
   const [selected, setSelected] = useState<Product | null>(null);
   const queryClient = useQueryClient();
+  const canManage = role === "owner" || role === "inventory_manager";
   const { data, isLoading, error } = useQuery({
     queryKey: ["products", search],
     queryFn: async () => (await api.get("/api/v1/products", { params: { search } })).data,
@@ -40,12 +41,12 @@ export default function Products() {
   return (
     <>
       <div className="page-heading"><div><p>Catalog</p><h1>Products</h1></div>
-        <button className="primary" onClick={() => { setEditing(null); setCreating(true); }}><Plus size={17} />New product</button>
+        {canManage && <button className="primary" onClick={() => { setEditing(null); setCreating(true); }}><Plus size={17} />New product</button>}
       </div>
       <section className="panel"><div className="toolbar"><div className="search"><Search size={16} /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search products" /></div></div>
         {isLoading ? <div className="loading">Loading...</div> : error ? <div className="error-box" role="alert">Unable to load products.</div> : <div className="table-wrap"><table><thead><tr><th>SKU</th><th>Product</th><th>Category</th><th>Unit</th><th>Cost</th><th>Selling price</th><th>Reorder point</th><th>Actions</th></tr></thead>
           <tbody>{data.items.map((product: Product) => <tr key={product.id}><td>{product.sku}</td><td><strong>{product.name}</strong></td><td>{product.category}</td><td>{product.unit}</td><td>₹{product.standard_cost}</td><td>₹{product.selling_price}</td><td>{product.reorder_point}</td>
-            <td className="row-actions"><button onClick={() => setSelected(product)}>Details</button><button onClick={() => { setCreating(false); setEditing(product); }}>Edit</button></td></tr>)}</tbody>
+            <td className="row-actions"><button onClick={() => setSelected(product)}>Details</button>{canManage && <button onClick={() => { setCreating(false); setEditing(product); }}>Edit</button>}</td></tr>)}</tbody>
         </table></div>}
       </section>
       {(creating || editing) && <div className="modal-backdrop" onMouseDown={() => { setCreating(false); setEditing(null); }}>

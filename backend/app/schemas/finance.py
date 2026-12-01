@@ -91,6 +91,7 @@ class ReturnOut(ORM):
     total: Decimal
     applied_amount: Decimal
     refunded_amount: Decimal
+    created_by: UUID
     created_at: datetime
     inspected_at: datetime|None
     posted_at: datetime|None

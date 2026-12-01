@@ -9,6 +9,7 @@ type Approval = {
   amount: number | null;
   created_at: string;
   status: string;
+  created_by: string;
 };
 
 const actionPath: Record<Approval["kind"], (id: string) => string> = {
@@ -18,9 +19,20 @@ const actionPath: Record<Approval["kind"], (id: string) => string> = {
   purchase_return: (id) => `/api/v1/returns/${id}/approve`,
 };
 
-export default function Approvals() {
+export default function Approvals({ role = "owner", userId }: { role?: string; userId?: string }) {
   const [errorMessage, setErrorMessage] = useState("");
   const client = useQueryClient();
+  const canApprove = (item: Approval) => {
+    if (role === "owner") return true;
+    if (item.kind === "expense") {
+      return ["accountant", "purchase_manager", "sales_manager"].includes(role) && item.created_by !== userId;
+    }
+    if (item.kind === "stock_adjustment") {
+      return role === "inventory_manager" && item.created_by !== userId;
+    }
+    if (item.kind === "sales_return") return role === "sales_manager" && item.created_by !== userId;
+    return role === "purchase_manager" && item.created_by !== userId;
+  };
   const queue = useQuery({
     queryKey: ["approvals"],
     queryFn: async () => (await api.get("/api/v1/approvals")).data as Approval[],
@@ -54,7 +66,7 @@ export default function Approvals() {
               <td>{item.kind.replaceAll("_", " ")}</td>
               <td>{new Date(item.created_at).toLocaleDateString()}</td>
               <td>{item.amount == null ? "—" : `₹${Number(item.amount).toLocaleString("en-IN")}`}</td>
-              <td><button disabled={approve.isPending} onClick={() => approve.mutate(item)}>Approve and post</button></td>
+              <td>{canApprove(item) && <button disabled={approve.isPending} onClick={() => approve.mutate(item)}>Approve and post</button>}</td>
             </tr>)}</tbody>
           </table></div>
         )}

@@ -46,7 +46,7 @@ function statusLabel(row: DocumentRow, kind: DocumentKind) {
   return unallocated > 0 ? (Number(row.allocated_amount ?? 0) > 0 ? "Partially allocated" : "Unallocated") : "Allocated";
 }
 
-export default function Documents({ kind }: { kind: DocumentKind }) {
+export default function Documents({ kind, role = "owner" }: { kind: DocumentKind; role?: string }) {
   const [creating, setCreating] = useState(false);
   const [editingOrder, setEditingOrder] = useState<EditableOrder | null>(null);
   const [actionError, setActionError] = useState("");
@@ -67,6 +67,16 @@ export default function Documents({ kind }: { kind: DocumentKind }) {
   const [reversalReason, setReversalReason] = useState("");
   const [detailRow, setDetailRow] = useState<DocumentRow | null>(null);
   const queryClient = useQueryClient();
+  const canActAs = (...roles: string[]) => role === "owner" || roles.includes(role);
+  const canCreate: Record<DocumentKind, boolean> = {
+    purchase: canActAs("purchase_manager"),
+    sales: canActAs("sales_manager", "salesperson"),
+    "goods-receipts": canActAs("purchase_manager", "inventory_manager"),
+    "purchase-invoices": canActAs("purchase_manager", "accountant"),
+    "sales-invoices": canActAs("sales_manager", "accountant"),
+    deliveries: canActAs("sales_manager", "warehouse_staff"),
+    payments: canActAs("accountant"),
+  };
   const { title, endpoint, queryKey, create, createLabel } = config[kind];
   const params = kind === "purchase-invoices" ? { kind: "purchase" } : kind === "sales-invoices" ? { kind: "sales" } : undefined;
   const { data = [], isLoading, error } = useQuery({
@@ -109,7 +119,7 @@ export default function Documents({ kind }: { kind: DocumentKind }) {
     <>
       <div className="page-heading">
         <div><p>Operations</p><h1>{title}</h1></div>
-        <button className="primary" onClick={() => setCreating(true)}><Plus size={17} />{createLabel}</button>
+        {canCreate[kind] && <button className="primary" onClick={() => setCreating(true)}><Plus size={17} />{createLabel}</button>}
       </div>
       <section className="panel">
         <div className="panel-heading"><div><span>Transaction register</span><h2>{data.length} documents</h2></div></div>
@@ -129,7 +139,7 @@ export default function Documents({ kind }: { kind: DocumentKind }) {
               <td><span className={`badge ${statusVariant(String(row.status))}`}>{statusLabel(row, kind)}</span></td>
               <td className="row-actions">
                 <button onClick={() => setDetailRow(row)}>Details / Print</button>
-                {kind === "purchase" && row.status === "draft" &&
+                {kind === "purchase" && canActAs("purchase_manager") && row.status === "draft" &&
                   <>
                     <button onClick={() => setEditingOrder({
                       id: row.id, number: row.number, status: row.status ?? "draft",
@@ -138,10 +148,10 @@ export default function Documents({ kind }: { kind: DocumentKind }) {
                     })}>Edit</button>
                     <button onClick={() => void runAction(`${endpoint}/${row.id}/approve`)}>Approve</button>
                   </>}
-                {kind === "purchase" && ["draft", "approved"].includes(row.status ?? "")
+                {kind === "purchase" && canActAs("purchase_manager") && ["draft", "approved"].includes(row.status ?? "")
                   && !(row.items ?? []).some((item) => Number(item.received_qty ?? 0) > 0) &&
                   <button onClick={() => setCancellingOrder(row)}>Cancel</button>}
-                {kind === "sales" && row.status === "draft" &&
+                {kind === "sales" && canActAs("sales_manager") && row.status === "draft" &&
                   <>
                     <button onClick={() => setEditingOrder({
                       id: row.id, number: row.number, status: row.status ?? "draft",
@@ -150,37 +160,37 @@ export default function Documents({ kind }: { kind: DocumentKind }) {
                     })}>Edit</button>
                     <button onClick={() => { setConfirmingSales(row); setOverrideReason(""); }}>Confirm</button>
                   </>}
-                {kind === "sales" && ["draft", "credit_hold", "confirmed", "partial"].includes(row.status ?? "") &&
+                {kind === "sales" && canActAs("sales_manager") && ["draft", "credit_hold", "confirmed", "partial"].includes(row.status ?? "") &&
                   <button onClick={() => setCancellingOrder(row)}>Cancel</button>}
-                {kind === "goods-receipts" && row.status === "draft" &&
+                {kind === "goods-receipts" && canActAs("inventory_manager") && row.status === "draft" &&
                   <button onClick={() => void runAction(`${endpoint}/${row.id}/approve`)}>Approve and receive</button>}
-                {kind === "deliveries" && row.status === "pending" &&
+                {kind === "deliveries" && canActAs("warehouse_staff") && row.status === "pending" &&
                   <button onClick={() => void runAction(`${endpoint}/${row.id}/pick`)}>Pick</button>}
-                {kind === "deliveries" && row.status === "picked" &&
+                {kind === "deliveries" && canActAs("warehouse_staff") && row.status === "picked" &&
                   <button onClick={() => void runAction(`${endpoint}/${row.id}/pack`)}>Pack</button>}
-                {kind === "deliveries" && row.status === "packed" &&
+                {kind === "deliveries" && canActAs("warehouse_staff") && row.status === "packed" &&
                   <button onClick={() => void runAction(`${endpoint}/${row.id}/dispatch`)}>Dispatch</button>}
-                {kind === "deliveries" && row.status === "dispatched" &&
+                {kind === "deliveries" && canActAs("delivery_person", "warehouse_staff") && row.status === "dispatched" &&
                   <>
                     <button onClick={() => { setCompletingDelivery(row); setRecipientName(""); }}>Complete delivery</button>
                     <button onClick={() => { setFailingDelivery(row); setFailureReason(""); }}>Failed delivery</button>
                   </>}
-                {kind === "deliveries" && row.status === "failed" &&
+                {kind === "deliveries" && canActAs("warehouse_staff") && row.status === "failed" &&
                   <button onClick={() => void runAction(`${endpoint}/${row.id}/return-to-warehouse`)}>Return to warehouse</button>}
-                {kind === "deliveries" && row.status === "delivered" &&
+                {kind === "deliveries" && canActAs("delivery_person") && row.status === "delivered" &&
                   <button onClick={() => {
                     setCollecting(row);
                     setCollectionAmount("");
                     setCollectionReference("");
                     setCollectionRequestKey(crypto.randomUUID());
                   }}>Record collection</button>}
-                {kind === "deliveries" && row.collections?.filter((item) => item.status === "recorded").map((collection) =>
+                {kind === "deliveries" && canActAs("accountant") && row.collections?.filter((item) => item.status === "recorded").map((collection) =>
                   <button key={collection.id} onClick={() => void runAction(`/api/v1/delivery-collections/${collection.id}/reconcile`)}>
                     Reconcile ₹{collection.amount}
                   </button>)}
-                {kind === "payments" && Number(row.amount ?? 0) > Number(row.allocated_amount ?? 0) &&
+                {kind === "payments" && canActAs("accountant") && Number(row.amount ?? 0) > Number(row.allocated_amount ?? 0) &&
                   <button onClick={() => setAllocating(row)}>Allocate</button>}
-                {kind === "payments" && !row.is_reversed &&
+                {kind === "payments" && canActAs("accountant") && !row.is_reversed &&
                   <button onClick={() => { setReversalReason(""); setReversing(row); }}>Reverse</button>}
                 {!["purchase", "sales", "goods-receipts", "deliveries", "payments"].includes(kind) && <span>Posted</span>}
               </td>

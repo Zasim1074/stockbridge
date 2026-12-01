@@ -5,11 +5,16 @@ class StockTransferIn(BaseModel):
     from_warehouse_id: UUID
     to_warehouse_id: UUID
     items: list[StockTransferLineIn]=Field(min_length=1)
-class StockTransferItemOut(ORM): id: UUID; product_id: UUID; quantity: Decimal; unit_cost: Decimal
+class StockTransferReceiptLineIn(BaseModel): transfer_item_id: UUID; quantity: Decimal=Field(gt=0)
+class StockTransferReceiptIn(BaseModel): items: list[StockTransferReceiptLineIn]=Field(min_length=1)
+class StockTransferItemOut(ORM): id: UUID; product_id: UUID; quantity: Decimal; received_qty: Decimal; unit_cost: Decimal
+class StockTransferReceiptItemOut(ORM): transfer_item_id: UUID; received_qty: Decimal
+class StockTransferReceiptOut(ORM):
+    id: UUID; number: str; received_at: datetime; items: list[StockTransferReceiptItemOut]
 class StockTransferOut(ORM):
     id: UUID; number: str; from_warehouse_id: UUID; to_warehouse_id: UUID
     status: str; dispatched_at: datetime|None; received_at: datetime|None
-    items: list[StockTransferItemOut]
+    items: list[StockTransferItemOut]; receipts: list[StockTransferReceiptOut]
 class StockAdjustmentLineIn(BaseModel):
     product_id: UUID
     quantity_delta: Decimal=Decimal("0")
@@ -30,7 +35,7 @@ class StockAdjustmentItemOut(ORM):
     disposition: str; unit_cost: Decimal; reason: str|None
 class StockAdjustmentOut(ORM):
     id: UUID; number: str; warehouse_id: UUID; status: str; reason: str
-    created_at: datetime; posted_at: datetime|None; items: list[StockAdjustmentItemOut]
+    created_by: UUID; created_at: datetime; posted_at: datetime|None; items: list[StockAdjustmentItemOut]
 class StockCountLineIn(BaseModel): product_id: UUID; counted_qty: Decimal=Field(ge=0)
 class StockCountIn(BaseModel):
     warehouse_id: UUID

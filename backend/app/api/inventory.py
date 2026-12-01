@@ -100,14 +100,20 @@ def dispatch_stock_transfer(id:UUID,db:Session=Depends(get_db),user:m.User=Depen
     return transfer
 
 @router.post("/api/v1/inventory/transfers/{id}/receive",response_model=s.StockTransferOut)
-def receive_stock_transfer(id:UUID,db:Session=Depends(get_db),user:m.User=Depends(allow(m.Role.INVENTORY,m.Role.WAREHOUSE))):
+def receive_stock_transfer(id:UUID,data:s.StockTransferReceiptIn|None=None,db:Session=Depends(get_db),user:m.User=Depends(allow(m.Role.INVENTORY,m.Role.WAREHOUSE))):
     transfer=db.scalar(select(m.StockTransfer).where(
         m.StockTransfer.id==id,m.StockTransfer.organization_id==user.organization_id,
     ).with_for_update())
     if not transfer:
         raise HTTPException(404,"Stock transfer not found")
+    receipt_quantities=None
+    if data is not None:
+        item_ids=[line.transfer_item_id for line in data.items]
+        if len(set(item_ids))!=len(item_ids):
+            raise HTTPException(422,"A transfer line may only appear once in a receipt")
+        receipt_quantities={line.transfer_item_id:line.quantity for line in data.items}
     try:
-        svc.receive_stock_transfer(db,user,transfer)
+        svc.receive_stock_transfer(db,user,transfer,receipt_quantities)
         db.commit()
     except Exception:
         db.rollback()

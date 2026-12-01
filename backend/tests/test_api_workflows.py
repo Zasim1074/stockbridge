@@ -469,9 +469,24 @@ def test_transfers_adjustments_and_count_reconciliation_preserve_inventory_value
     assert api_client.post(f"/api/v1/inventory/transfers/{transfer_id}/dispatch", headers=headers).json()["status"] == "in_transit"
     assert api_client.post(f"/api/v1/inventory/transfers/{transfer_id}/dispatch", headers=headers).status_code == 409
     assert Decimal(str(api_client.get("/api/v1/dashboard", headers=headers).json()["inventory_value"])) == Decimal("6250.00")
-    received = api_client.post(f"/api/v1/inventory/transfers/{transfer_id}/receive", headers=headers)
+    transfer_item_id = transfer.json()["items"][0]["id"]
+    partial_receipt = api_client.post(
+        f"/api/v1/inventory/transfers/{transfer_id}/receive",
+        headers=headers,
+        json={"items": [{"transfer_item_id": transfer_item_id, "quantity": 1}]},
+    )
+    assert partial_receipt.status_code == 200
+    assert partial_receipt.json()["status"] == "partially_received"
+    assert Decimal(str(partial_receipt.json()["items"][0]["received_qty"])) == Decimal("1")
+    received = api_client.post(
+        f"/api/v1/inventory/transfers/{transfer_id}/receive",
+        headers=headers,
+        json={"items": [{"transfer_item_id": transfer_item_id, "quantity": 1}]},
+    )
     assert received.status_code == 200
     assert received.json()["status"] == "received"
+    assert Decimal(str(received.json()["items"][0]["received_qty"])) == Decimal("2")
+    assert len(received.json()["receipts"]) == 2
     assert api_client.post(f"/api/v1/inventory/transfers/{transfer_id}/receive", headers=headers).status_code == 409
 
     adjustment = api_client.post("/api/v1/inventory/adjustments", headers=headers, json={

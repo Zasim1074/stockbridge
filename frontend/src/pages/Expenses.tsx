@@ -18,7 +18,7 @@ type Expense = {
   created_by: string;
 };
 
-export default function Expenses() {
+export default function Expenses({ role = "owner", userId }: { role?: string; userId?: string }) {
   const [categoryName, setCategoryName] = useState("");
   const [accountId, setAccountId] = useState("");
   const [description, setDescription] = useState("");
@@ -29,6 +29,8 @@ export default function Expenses() {
   const [categoryAccountId, setCategoryAccountId] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
   const client = useQueryClient();
+  const canManage = role === "owner" || role === "accountant";
+  const canApprove = role === "owner" || ["accountant", "purchase_manager", "sales_manager"].includes(role);
   const accounts = useQuery({
     queryKey: ["accounts"],
     queryFn: async () => (await api.get("/api/v1/accounts")).data as Account[],
@@ -84,7 +86,7 @@ export default function Expenses() {
       <div className="page-heading"><div><p>Finance</p><h1>Expenses</h1></div></div>
       {errorMessage && <div className="error-box" role="alert">{errorMessage}</div>}
       <div className="form-grid">
-        <section className="panel">
+        {canManage && <section className="panel">
           <div className="panel-heading"><div><span>Expense workflow</span><h2>Submit for approval</h2></div></div>
           <form className="workflow-form" onSubmit={submitExpense}>
             <label>Category<select required value={categoryName} onChange={(event) => setCategoryName(event.target.value)}>
@@ -97,8 +99,8 @@ export default function Expenses() {
             <label>Payment method<select value={method} onChange={(event) => setMethod(event.target.value as "cash" | "bank")}><option value="bank">Bank</option><option value="cash">Cash</option></select></label>
             <div className="modal-actions"><button className="primary" disabled={!categoryName || createExpense.isPending}>{createExpense.isPending ? "Submitting..." : "Submit expense"}</button></div>
           </form>
-        </section>
-        <section className="panel">
+        </section>}
+        {canManage && <section className="panel">
           <div className="panel-heading"><div><span>Setup</span><h2>Expense category</h2></div></div>
           <form className="workflow-form" onSubmit={submitCategory}>
             <label>Category name<input required minLength={2} maxLength={100} value={categoryToCreate} onChange={(event) => setCategoryToCreate(event.target.value)} /></label>
@@ -108,7 +110,7 @@ export default function Expenses() {
             </select></label>
             <div className="modal-actions"><button disabled={!categoryAccountId || createCategory.isPending}>Create category</button></div>
           </form>
-        </section>
+        </section>}
       </div>
       <section className="panel">
         <div className="panel-heading"><div><span>Expense register</span><h2>{expenses.data?.length ?? 0} expenses</h2></div></div>
@@ -120,7 +122,7 @@ export default function Expenses() {
               <td><strong>{expense.number}</strong></td><td>{expense.expense_date}</td><td>{expense.description}</td>
               <td>₹{Number(expense.amount).toLocaleString("en-IN", { minimumFractionDigits: 2 })}</td>
               <td><span className={`badge ${statusVariant(expense.status)}`}>{expense.status}</span></td>
-              <td>{expense.status === "submitted" && <button disabled={approveExpense.isPending} onClick={() => approveExpense.mutate(expense.id)}>Approve and post</button>}</td>
+              <td>{canApprove && (role === "owner" || expense.created_by !== userId) && expense.status === "submitted" && <button disabled={approveExpense.isPending} onClick={() => approveExpense.mutate(expense.id)}>Approve and post</button>}</td>
             </tr>)}</tbody>
           </table></div>
         )}
