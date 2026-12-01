@@ -17,6 +17,11 @@ app = FastAPI(
     openapi_url="/api/v1/openapi.json",
     docs_url="/api/docs",
 )
+
+@app.get("/health")
+def health():
+    return {"status": "ok", "service": "stockbridge-api"}
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[origin.strip() for origin in settings.cors_origins.split(",")],

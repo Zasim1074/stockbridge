@@ -17,8 +17,6 @@ from app.core.security import decode, hash_password, token, token_hash, verify_p
 from app.services.recaptcha import verify_recaptcha
 
 router = APIRouter()
-@router.get("/health")
-def health(): return {"status":"ok","service":"stockbridge-api"}
 
 @router.post("/api/v1/auth/login")
 def login(data:s.Login,response:Response,request:Request,db:Session=Depends(get_db)):
