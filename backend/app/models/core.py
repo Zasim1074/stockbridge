@@ -33,3 +33,16 @@ class RefreshSession(Base):
     expires_at: Mapped[datetime]=mapped_column(DateTime(timezone=True))
     revoked_at: Mapped[datetime|None]=mapped_column(DateTime(timezone=True))
 
+class SupportTicket(Base):
+    __tablename__="support_tickets"
+    id: Mapped[uuid.UUID]=mapped_column(UUID(as_uuid=True), primary_key=True, default=uid)
+    organization_id: Mapped[uuid.UUID]=mapped_column(ForeignKey("organizations.id"), index=True)
+    created_by: Mapped[uuid.UUID]=mapped_column(ForeignKey("users.id"), index=True)
+    subject: Mapped[str]=mapped_column(String(160))
+    description: Mapped[str]=mapped_column(Text)
+    category: Mapped[str]=mapped_column(String(40))
+    priority: Mapped[str]=mapped_column(String(20), default="normal")
+    status: Mapped[str]=mapped_column(String(20), default="open", index=True)
+    created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime]=mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+

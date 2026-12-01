@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-labelledby="title desc">
+  <title id="title">StockBridge</title><desc id="desc">Distribution operations, connected.</desc>
+  <rect width="1200" height="630" fill="#F8FAFC"/>
+  <rect x="54" y="54" width="1092" height="522" rx="32" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2"/>
+  <rect x="110" y="130" width="112" height="112" rx="26" fill="#EEF2FF"/>
+  <path d="M135 210v-30m62 30v-30m-70 30h78m-65-30c10-25 42-25 52 0m-42 30v-13m16 13v-22m16 22v-13" fill="none" stroke="#4F46E5" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="110" y="340" fill="#1E293B" font-family="Inter, Arial, sans-serif" font-size="82" font-weight="600">Stock<tspan fill="#4F46E5">Bridge</tspan></text>
+  <text x="110" y="414" fill="#475569" font-family="Inter, Arial, sans-serif" font-size="34" font-weight="400">Distribution operations, connected.</text>
+  <text x="110" y="482" fill="#94A3B8" font-family="Inter, Arial, sans-serif" font-size="24">Inventory · Purchasing · Sales · Delivery · Finance</text>
+  <rect x="914" y="132" width="164" height="42" rx="21" fill="#EEF2FF"/>
+  <circle cx="943" cy="153" r="7" fill="#059669"/>
+  <text x="962" y="162" fill="#4F46E5" font-family="Inter, Arial, sans-serif" font-size="20" font-weight="500">Live operations</text>
+</svg>

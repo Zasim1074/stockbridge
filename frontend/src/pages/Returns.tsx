@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, apiErrorMessage } from "../services/apiClient";
 import Modal from "../components/Modal";
 import { queryKeys } from "../config/queryKeys";
+import { statusVariant } from "../utils/status";
 
 type ReturnKind = "sales" | "purchase";
 type InvoiceItem = { id: string; product_id: string; quantity: number; unit_price: number; tax_rate: number };
@@ -118,7 +119,7 @@ export default function Returns({ kind }: { kind: ReturnKind }) {
                 <td>{invoices.data?.find((item) => item.id === document.invoice_id)?.number ?? document.invoice_id.slice(0, 8)}</td>
                 <td>{document.items.map((item) => `${productName(item.product_id)} × ${item.quantity}`).join(", ")}</td>
                 <td>₹{document.total.toFixed(2)}</td>
-                <td><span className="badge">{document.status}</span></td>
+                <td><span className={`badge ${statusVariant(document.status)}`}>{document.status}</span></td>
                 <td className="row-actions">
                   {document.status === "submitted" && <button onClick={() => { setErrorMessage(""); setInspection(document); }}>Inspect</button>}
                   {document.status === "inspected" && <button disabled={approveReturn.isPending} onClick={() => {

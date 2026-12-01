@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "project": {
+    "name": "stockbridge-frontend",
+    "productType": null,
+    "stack": [
+      "react",
+      "vite"
+    ]
+  },
+  "sources": {
+    "tokens": [],
+    "components": [],
+    "assets": [],
+    "instructions": []
+  },
+  "design": {
+    "colorMode": "unknown",
+    "colors": {},
+    "typography": {},
+    "spacing": {},
+    "radius": {},
+    "shadows": {},
+    "motion": {},
+    "density": "unknown"
+  },
+  "components": {
+    "installed": [],
+    "preferredPrimitives": [],
+    "patterns": []
+  },
+  "constraints": {
+    "must": [],
+    "avoid": []
+  },
+  "decisions": [
+    "Use white surfaces, light slate backgrounds, crisp indigo accents, and lightweight typography as the authoritative StockBridge identity.",
+    "Use an airy enterprise login with a focused form and a compact StockBridge operations preview on wide screens.",
+    "Use white navigation, indigo active states, semantic status colors, minimal shadows, and sharp readable CRM-style tables throughout."
+    ,"Show charts only when the signed-in role can act on the underlying data; do not expose irrelevant financial analytics to operational roles."
+  ],
+  "evidence": [
+    {
+      "fact": "project.stack:react",
+      "source": "package.json"
+    },
+    {
+      "fact": "project.stack:vite",
+      "source": "package.json"
+    }
+  ],
+  "generatedAt": "2026-12-01T14:58:30.101Z"
+}

@@ -4,3 +4,4 @@ from app.schemas.documents import *
 from app.schemas.finance import *
 from app.schemas.inventory import *
 from app.schemas.dashboard import *
+from app.schemas.support import *

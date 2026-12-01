@@ -249,8 +249,8 @@ describe("administration", () => {
 
     renderApp(<Audit />);
 
-    expect(await screen.findByText("user.create")).toBeInTheDocument();
-    expect(screen.getByText('{"role":"salesperson"}')).toBeInTheDocument();
+    expect(await screen.findByText("User Create")).toBeInTheDocument();
+    expect(screen.getByText("Role: salesperson")).toBeInTheDocument();
     expect(api.get).toHaveBeenCalledWith("/api/v1/audit");
   });
 });
@@ -403,7 +403,7 @@ describe("operations lists", () => {
     expect(await screen.findByText("GRN-001 · posted")).toBeInTheDocument();
     expect(screen.getByText("purchase order approve")).toBeInTheDocument();
     expect(api.get).toHaveBeenCalledWith("/api/v1/documents/purchase/doc1");
-    expect(screen.getByRole("button", { name: "Print / Save PDF" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Print or save PDF" })).toBeInTheDocument();
   });
 
   it.each([

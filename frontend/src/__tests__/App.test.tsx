@@ -32,12 +32,44 @@ describe("application access and navigation", () => {
 
   it("opens the dashboard for an authenticated user", async () => {
     vi.mocked(refreshAccessToken).mockResolvedValue("access-token");
-    vi.mocked(api.get).mockResolvedValue({ data: dashboard } as never);
+    vi.mocked(api.get).mockImplementation(async (url) => ({
+      data: url === "/api/v1/auth/me" ? { role: "owner", full_name: "Demo Owner", email: "owner@stockbridge.test" } : dashboard,
+    } as never));
 
     renderApp(<App />);
 
     expect(await screen.findByRole("heading", { name: "Dashboard" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Business at a glance" })).toBeInTheDocument();
     expect(screen.getByText("₹1,200")).toBeInTheDocument();
+  });
+
+  it("redirects non-owners away from owner-only administration routes", async () => {
+    vi.mocked(refreshAccessToken).mockResolvedValue("access-token");
+    vi.mocked(api.get).mockImplementation(async (url) => ({
+      data: url === "/api/v1/auth/me" ? { role: "salesperson", full_name: "Sales User", email: "sales@stockbridge.test" } : dashboard,
+    } as never));
+
+    renderApp(<App />, ["/audit"]);
+
+    expect(await screen.findByRole("heading", { name: "Dashboard" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Audit log" })).not.toBeInTheDocument();
+  });
+
+  it("limits dashboard metrics to the signed-in operational role", async () => {
+    vi.mocked(refreshAccessToken).mockResolvedValue("access-token");
+    vi.mocked(api.get).mockImplementation(async (url) => ({
+      data: url === "/api/v1/auth/me" ? { role: "warehouse_staff", full_name: "Warehouse User" } : dashboard,
+    } as never));
+
+    renderApp(<App />);
+
+    expect(await screen.findByRole("heading", { name: "Dashboard" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Today’s stock priorities" })).toBeInTheDocument();
+    expect(screen.getByText("Items below reorder point")).toBeInTheDocument();
+    expect(screen.getByText("Inventory value")).toBeInTheDocument();
+    expect(screen.getAllByText("Pending orders")).toHaveLength(2);
+    expect(screen.queryByText("Receivables")).not.toBeInTheDocument();
+    expect(screen.queryByText("Payables")).not.toBeInTheDocument();
   });
 
   it("navigates to parties and signs out", async () => {
@@ -53,10 +85,33 @@ describe("application access and navigation", () => {
     await user.click(screen.getByRole("button", { name: /parties/i }));
     expect(await screen.findByRole("heading", { name: "Parties" })).toBeInTheDocument();
 
+    await user.click(screen.getAllByRole("button", { name: "Open profile menu" })[0]);
     await user.click(screen.getByRole("button", { name: /sign out/i }));
     expect(await screen.findByRole("heading", { name: "Welcome back" })).toBeInTheDocument();
     expect(api.post).toHaveBeenCalledWith("/api/v1/auth/logout");
     expect(clearAccessToken).toHaveBeenCalled();
+  });
+
+  it("changes the password from a separate profile dialog", async () => {
+    const user = userEvent.setup();
+    vi.mocked(refreshAccessToken).mockResolvedValue("access-token");
+    vi.mocked(api.get).mockImplementation(async (url) => ({
+      data: url === "/api/v1/auth/me" ? { role: "owner", full_name: "Demo Owner", email: "owner@stockbridge.test" } : dashboard,
+    } as never));
+    vi.mocked(api.post).mockResolvedValue({ data: {} } as never);
+
+    renderApp(<App />);
+    await screen.findByRole("heading", { name: "Dashboard" });
+    await user.click(screen.getAllByRole("button", { name: "Open profile menu" })[0]);
+    expect(screen.queryByLabelText("Current password")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /password & security/i }));
+    await user.type(screen.getByLabelText("Current password"), "Owner@123");
+    await user.type(screen.getByLabelText("New password"), "NewOwner@1234");
+    await user.click(screen.getByRole("button", { name: "Update password" }));
+
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/v1/auth/change-password", {
+      current_password: "Owner@123", new_password: "NewOwner@1234",
+    }));
   });
 
   it("logs in and transitions to the authenticated dashboard", async () => {
@@ -67,6 +122,8 @@ describe("application access and navigation", () => {
 
     renderApp(<App />, ["/login"]);
 
+    await user.type(await screen.findByLabelText("Email address"), "owner@stockbridge.test");
+    await user.type(screen.getByLabelText("Password"), "Owner@123");
     await user.click(await screen.findByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("heading", { name: "Dashboard" })).toBeInTheDocument();
     expect(api.post).toHaveBeenCalledWith("/api/v1/auth/login", {
@@ -81,6 +138,8 @@ describe("application access and navigation", () => {
     vi.mocked(api.post).mockRejectedValue(new Error("unauthorized"));
 
     renderApp(<App />, ["/login"]);
+    await user.type(await screen.findByLabelText("Email address"), "owner@stockbridge.test");
+    await user.type(screen.getByLabelText("Password"), "Owner@123");
     await user.click(await screen.findByRole("button", { name: "Sign in" }));
 
     expect(await screen.findByText("Invalid email or password")).toBeInTheDocument();
@@ -93,6 +152,8 @@ describe("application access and navigation", () => {
     vi.mocked(api.post).mockReturnValue(new Promise(() => {}) as never);
 
     renderApp(<App />, ["/login"]);
+    await user.type(await screen.findByLabelText("Email address"), "owner@stockbridge.test");
+    await user.type(screen.getByLabelText("Password"), "Owner@123");
     await user.click(await screen.findByRole("button", { name: "Sign in" }));
 
     expect(screen.getByRole("button", { name: "Signing in..." })).toBeDisabled();

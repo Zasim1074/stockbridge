@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, apiErrorMessage } from "../services/apiClient";
+import { statusVariant } from "../utils/status";
 
 type Account = { id: string; code: string; name: string; account_type: string };
 type Category = { id: string; name: string; account_id: string };
@@ -118,7 +119,7 @@ export default function Expenses() {
             <tbody>{expenses.data?.map((expense) => <tr key={expense.id}>
               <td><strong>{expense.number}</strong></td><td>{expense.expense_date}</td><td>{expense.description}</td>
               <td>₹{Number(expense.amount).toLocaleString("en-IN", { minimumFractionDigits: 2 })}</td>
-              <td><span className="badge">{expense.status}</span></td>
+              <td><span className={`badge ${statusVariant(expense.status)}`}>{expense.status}</span></td>
               <td>{expense.status === "submitted" && <button disabled={approveExpense.isPending} onClick={() => approveExpense.mutate(expense.id)}>Approve and post</button>}</td>
             </tr>)}</tbody>
           </table></div>

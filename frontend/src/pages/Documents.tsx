@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { api, apiErrorMessage } from "../services/apiClient";
 import { queryKeys } from "../config/queryKeys";
+import { statusVariant } from "../utils/status";
 import DocumentWorkflow, { AllocatePaymentForm, type EditableOrder, type WorkflowKind } from "../components/DocumentWorkflow";
 import DocumentDetails from "../components/DocumentDetails";
 import Modal from "../components/Modal";
@@ -125,7 +126,7 @@ export default function Documents({ kind }: { kind: DocumentKind }) {
               <td><strong>{row.number}</strong></td>
               <td>{row.invoice_date ?? row.created_at?.slice(0, 10) ?? "—"}</td>
               <td>₹{row.total ?? row.amount ?? row.outstanding ?? "—"}</td>
-              <td><span className="badge">{statusLabel(row, kind)}</span></td>
+              <td><span className={`badge ${statusVariant(String(row.status))}`}>{statusLabel(row, kind)}</span></td>
               <td className="row-actions">
                 <button onClick={() => setDetailRow(row)}>Details / Print</button>
                 {kind === "purchase" && row.status === "draft" &&

@@ -4,6 +4,7 @@ import { Plus } from "lucide-react";
 import { api, apiErrorMessage } from "../services/apiClient";
 import Modal from "../components/Modal";
 import { queryKeys } from "../config/queryKeys";
+import { statusVariant } from "../utils/status";
 
 type UserRole = "owner" | "purchase_manager" | "inventory_manager" | "sales_manager" | "accountant" | "warehouse_staff" | "delivery_person" | "salesperson" | "customer";
 type ManagedUser = { id: string; email: string; full_name: string; role: UserRole; is_active: boolean };
@@ -69,7 +70,7 @@ export default function Users() {
           <tbody>{users.data.map((user) => <tr key={user.id}>
             <td><strong>{user.full_name}</strong></td><td>{user.email}</td>
             <td>{roles.find((role) => role.value === user.role)?.label ?? user.role}</td>
-            <td><span className={`badge ${user.is_active ? "" : "danger"}`}>{user.is_active ? "Active" : "Inactive"}</span></td>
+            <td><span className={`badge ${statusVariant(user.is_active ? "active" : "inactive")}`}>{user.is_active ? "Active" : "Inactive"}</span></td>
             <td className="row-actions"><button onClick={() => { save.reset(); setCreating(false); setEditing(user); }}>Edit access</button></td>
           </tr>)}</tbody></table></div>}
     </section>

@@ -1,4 +1,4 @@
-from app.api import auth, catalog, deliveries, documents, finance, inventory, purchasing, reports, returns, sales
+from app.api import auth, catalog, deliveries, documents, finance, inventory, purchasing, reports, returns, sales, support
 
 routers = [
     auth.router,
@@ -11,4 +11,5 @@ routers = [
     finance.router,
     inventory.router,
     reports.router,
+    support.router,
 ]
