@@ -198,6 +198,7 @@ cp .env.example .env
 | Variable | Purpose | Development default |
 | --- | --- | --- |
 | `DATABASE_URL` | SQLAlchemy PostgreSQL connection URL | `postgresql+psycopg://jaseemquraishi@localhost:5432/stock_bridge_db` |
+| `JWT_ALGORITHM` | JWT signing algorithm | `HS256` |
 | `JWT_SECRET` | Signs access and refresh tokens | `development-only-change-me` |
 | `ACCESS_TOKEN_MINUTES` | Access-token lifetime | `30` |
 | `CORS_ORIGINS` | Comma-separated allowed browser origins | `http://localhost:5173` |

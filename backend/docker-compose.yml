@@ -20,7 +20,8 @@ services:
     command: ["sh", "-c", "alembic upgrade head && python -m app.seed && uvicorn app.main:app --host 0.0.0.0 --port 8000"]
     environment:
       DATABASE_URL: postgresql+psycopg://jaseemquraishi@db:5432/stock_bridge_db
-      JWT_SECRET: change-this-secret-in-production
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_ALGORITHM: HS256
       CORS_ORIGINS: http://localhost:5173
     ports:
       - "8000:8000"
