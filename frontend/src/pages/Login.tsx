@@ -1,0 +1,42 @@
+import { FormEvent, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { api } from "../api";
+import "../styles/Auth.css";
+
+export default function Login() {
+  const navigate = useNavigate();
+  const [email, setEmail] = useState("owner@distribuerp.test");
+  const [password, setPassword] = useState("Owner@123");
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setLoading(true);
+    setError("");
+    try {
+      const { data } = await api.post("/api/v1/auth/login", { email, password });
+      localStorage.setItem("access_token", data.access_token);
+      navigate("/", { replace: true });
+      window.location.reload();
+    } catch {
+      setError("Invalid email or password");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <main className="auth-page">
+      <form className="auth-card" onSubmit={submit}>
+        <div className="auth-brand">Distribu<span>ERP</span></div>
+        <h1>Welcome back</h1>
+        <p>Sign in to your trading workspace</p>
+        <label>Email<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
+        <label>Password<input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required /></label>
+        {error && <div className="form-error">{error}</div>}
+        <button className="primary" disabled={loading}>{loading ? "Signing in..." : "Sign in"}</button>
+      </form>
+    </main>
+  );
+}
