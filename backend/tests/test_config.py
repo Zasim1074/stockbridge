@@ -1,8 +1,9 @@
 import pytest
 from alembic.config import Config
+from pydantic import ValidationError
 from sqlalchemy.engine import make_url
 
-from app.core.config import normalize_database_url
+from app.core.config import Settings, normalize_database_url
 
 
 @pytest.mark.parametrize(
@@ -39,3 +40,30 @@ def test_alembic_config_uses_psycopg3_and_preserves_encoded_password():
 
     assert configured_url.drivername == "postgresql+psycopg"
     assert configured_url.password == "p@ss"
+
+
+def _development_settings(**overrides) -> Settings:
+    values = {
+        "environment": "development",
+        "database_url": "postgresql://postgres.project:password@aws-0-region.pooler.supabase.com:5432/postgres?sslmode=require",
+        "supabase_url": "https://project.supabase.co",
+        "supabase_service_role_key": "test-service-role-key",
+    }
+    return Settings(**(values | overrides))
+
+
+def test_all_environments_require_supabase_postgresql_and_storage():
+    with pytest.raises(ValidationError, match="Supabase PostgreSQL"):
+        _development_settings(
+            database_url="postgresql://user:password@localhost/stockbridge?sslmode=require",
+        )
+
+    with pytest.raises(ValidationError, match="STORAGE_BACKEND"):
+        _development_settings(storage_backend="local")
+
+
+def test_supabase_database_url_requires_tls():
+    with pytest.raises(ValidationError, match="require TLS"):
+        _development_settings(
+            database_url="postgresql://postgres.project:password@aws-0-region.pooler.supabase.com:5432/postgres",
+        )

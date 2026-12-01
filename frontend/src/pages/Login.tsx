@@ -172,7 +172,7 @@ export default function Login({ onAuthenticated, notice = "" }: { onAuthenticate
             <p>StockBridge connects purchasing, inventory, sales, delivery, and accounting in one precise workspace.</p>
           </div>
           <div className="workspace-preview">
-            <div className="preview-topbar"><span>Today’s overview</span><span>Live operations</span></div>
+            <div className="preview-topbar"><span>Sample workspace preview</span><span>Illustrative data</span></div>
             <div className="preview-metrics">
               <article><PackageCheck size={18} /><span>Open orders</span><strong>18</strong><small>4 ready to dispatch</small></article>
               <article><Boxes size={18} /><span>Stock value</span><strong>₹8.4L</strong><small>Across 3 warehouses</small></article>

@@ -12,12 +12,12 @@ from app import models as m, schemas as s, services as svc
 from app.services import reporting
 from app.core.config import settings
 from app.db.session import get_db
-from app.core.dependencies import allow, current_user
+from app.core.dependencies import allow, staff_user
 from app.core.security import decode, hash_password, token, token_hash, verify_password
 
 router = APIRouter()
 @router.get("/api/v1/purchase-orders")
-def purchase_orders(db:Session=Depends(get_db),user:m.User=Depends(current_user)): return db.scalars(select(m.PurchaseOrder).where(m.PurchaseOrder.organization_id==user.organization_id).order_by(m.PurchaseOrder.created_at.desc())).all()
+def purchase_orders(db:Session=Depends(get_db),user:m.User=Depends(staff_user)): return db.scalars(select(m.PurchaseOrder).where(m.PurchaseOrder.organization_id==user.organization_id).order_by(m.PurchaseOrder.created_at.desc())).all()
 @router.post("/api/v1/purchase-orders",status_code=201)
 def create_po(data:s.OrderIn,db:Session=Depends(get_db),user:m.User=Depends(allow(m.Role.PURCHASE))):
     row=m.PurchaseOrder(organization_id=user.organization_id,number=svc.sequence(db,user.organization_id,"PO"),supplier_id=data.party_id,warehouse_id=data.warehouse_id,created_by=user.id,total=svc.order_total(data.items))
@@ -50,7 +50,7 @@ def create_grn(data:s.ReceiptIn,db:Session=Depends(get_db),user:m.User=Depends(a
         x=source[i.purchase_order_item_id]; row.items.append(m.GoodsReceiptItem(purchase_order_item_id=x.id,product_id=x.product_id,received_qty=i.accepted_qty+i.rejected_qty,accepted_qty=i.accepted_qty,rejected_qty=i.rejected_qty,unit_cost=x.unit_price))
     db.add(row); db.flush(); svc.audit(db,user,"grn.create",row); db.commit(); return row
 @router.get("/api/v1/goods-receipts")
-def goods_receipts(db:Session=Depends(get_db),user:m.User=Depends(current_user)):
+def goods_receipts(db:Session=Depends(get_db),user:m.User=Depends(staff_user)):
     return db.scalars(select(m.GoodsReceipt).where(m.GoodsReceipt.organization_id==user.organization_id).order_by(m.GoodsReceipt.id.desc())).all()
 @router.post("/api/v1/goods-receipts/{id}/approve")
 def approve_grn(id:UUID,db:Session=Depends(get_db),user:m.User=Depends(allow(m.Role.INVENTORY))):

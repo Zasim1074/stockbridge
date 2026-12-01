@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, apiErrorMessage } from "../services/apiClient";
 import { queryKeys } from "../config/queryKeys";
@@ -13,6 +13,10 @@ type ReorderSuggestion = { sku: string; product: string; warehouse: string; avai
 export default function StockOperations() {
   const [tab, setTab] = useState<Tab>("transfers");
   const [errorMessage, setErrorMessage] = useState("");
+  const [lineIds, setLineIds] = useState([0]);
+  const nextLineId = useRef(1);
+  const activeTab = useRef(tab);
+  const formRef = useRef<HTMLFormElement>(null);
   const queryClient = useQueryClient();
   const warehouses = useQuery({ queryKey: queryKeys.warehouses, queryFn: async () => (await api.get("/api/v1/warehouses")).data as Warehouse[] });
   const products = useQuery({ queryKey: queryKeys.products, queryFn: async () => (await api.get("/api/v1/products", { params: { size: 100 } })).data.items as Product[] });
@@ -20,10 +24,17 @@ export default function StockOperations() {
   const adjustments = useQuery({ queryKey: ["stock-adjustments"], queryFn: async () => (await api.get("/api/v1/inventory/adjustments")).data as Adjustment[] });
   const counts = useQuery({ queryKey: ["stock-counts"], queryFn: async () => (await api.get("/api/v1/inventory/counts")).data as StockCount[] });
   const reorder = useQuery({ queryKey: ["reorder-suggestions"], queryFn: async () => (await api.get("/api/v1/inventory/reorder-suggestions")).data as ReorderSuggestion[] });
+  const resetLines = () => setLineIds([nextLineId.current++]);
+  const addLine = () => setLineIds((current) => [...current, nextLineId.current++]);
+  const removeLine = (id: number) => setLineIds((current) => current.length > 1 ? current.filter((lineId) => lineId !== id) : current);
   const mutation = useMutation({
-    mutationFn: async ({ path, body }: { path: string; body: object }) => api.post(path, body),
-    onSuccess: async () => {
+    mutationFn: async ({ path, body }: { path: string; body: object; tab: Tab }) => api.post(path, body),
+    onSuccess: async (_result, variables) => {
       setErrorMessage("");
+      if (activeTab.current === variables.tab) {
+        formRef.current?.reset();
+        resetLines();
+      }
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["stock-transfers"] }),
         queryClient.invalidateQueries({ queryKey: ["stock-adjustments"] }),
@@ -38,44 +49,69 @@ export default function StockOperations() {
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
+    const productIds = form.getAll("product_id").map(String);
+    if (new Set(productIds).size !== productIds.length) {
+      setErrorMessage("Each product may appear only once in an operation.");
+      return;
+    }
     if (tab === "transfers") {
-      mutation.mutate({ path: "/api/v1/inventory/transfers", body: {
+      const quantities = form.getAll("quantity").map(Number);
+      mutation.mutate({ path: "/api/v1/inventory/transfers", tab, body: {
         from_warehouse_id: String(form.get("from_warehouse_id")),
         to_warehouse_id: String(form.get("to_warehouse_id")),
-        items: [{ product_id: String(form.get("product_id")), quantity: Number(form.get("quantity")) }],
+        items: productIds.map((product_id, index) => ({ product_id, quantity: quantities[index] })),
       } });
     } else if (tab === "adjustments") {
-      const quantityDelta=Number(form.get("quantity_delta") || 0);
-      const blockedDelta=Number(form.get("blocked_delta") || 0);
-      if (quantityDelta===0 && blockedDelta===0) {
+      const quantityDeltas = form.getAll("quantity_delta").map((value) => Number(value || 0));
+      const blockedDeltas = form.getAll("blocked_delta").map((value) => Number(value || 0));
+      if (quantityDeltas.every((quantity, index) => quantity === 0 && blockedDeltas[index] === 0)) {
         setErrorMessage("Enter a non-zero physical or blocked quantity change.");
         return;
       }
-      mutation.mutate({ path: "/api/v1/inventory/adjustments", body: {
+      if (quantityDeltas.some((quantity, index) => quantity === 0 && blockedDeltas[index] === 0)) {
+        setErrorMessage("Each product line needs a non-zero physical or blocked quantity change.");
+        return;
+      }
+      const dispositions = form.getAll("disposition").map(String);
+      const lineReasons = form.getAll("line_reason").map(String);
+      mutation.mutate({ path: "/api/v1/inventory/adjustments", tab, body: {
         warehouse_id: String(form.get("warehouse_id")),
         reason: String(form.get("reason")),
-        items: [{
-          product_id: String(form.get("product_id")),
-          quantity_delta: quantityDelta,
-          blocked_delta: blockedDelta,
-          disposition: String(form.get("disposition")),
-          reason: String(form.get("line_reason") || "") || null,
-        }],
+        items: productIds.map((product_id, index) => ({
+          product_id,
+          quantity_delta: quantityDeltas[index],
+          blocked_delta: blockedDeltas[index],
+          disposition: dispositions[index],
+          reason: lineReasons[index] || null,
+        })),
       } });
     } else {
-      mutation.mutate({ path: "/api/v1/inventory/counts", body: {
+      const countedQuantities = form.getAll("counted_qty").map(Number);
+      mutation.mutate({ path: "/api/v1/inventory/counts", tab, body: {
         warehouse_id: String(form.get("warehouse_id")),
         reason: String(form.get("reason")),
-        items: [{ product_id: String(form.get("product_id")), counted_qty: Number(form.get("counted_qty")) }],
+        items: productIds.map((product_id, index) => ({ product_id, counted_qty: countedQuantities[index] })),
       } });
     }
-    event.currentTarget.reset();
   }
+  const productLine = (lineId: number, index: number) => <fieldset className="stock-operation-line" key={lineId}>
+    <legend>Product {index + 1}</legend>
+    <label>Product<select name="product_id" required defaultValue=""><option value="" disabled>Select product</option>{products.data?.map((row) => <option key={row.id} value={row.id}>{row.sku} · {row.name}</option>)}</select></label>
+    {tab === "transfers" && <label>Quantity<input name="quantity" type="number" min="0.0001" step="0.0001" required /></label>}
+    {tab === "adjustments" && <>
+      <label>Physical quantity change<input name="quantity_delta" type="number" step="0.0001" /></label>
+      <label>Blocked quantity change<input name="blocked_delta" type="number" step="0.0001" /></label>
+      <label>Disposition<select name="disposition" defaultValue="resalable"><option value="resalable">Resalable / unblocked</option><option value="damaged">Damaged</option><option value="quarantined">Quarantined</option></select></label>
+      <label>Line detail (optional)<input name="line_reason" maxLength={500} /></label>
+    </>}
+    {tab === "counts" && <label>Counted physical quantity<input name="counted_qty" type="number" min="0" step="0.0001" required /></label>}
+    {lineIds.length > 1 && <button type="button" className="remove-stock-line" aria-label={`Remove product ${index + 1}`} onClick={() => removeLine(lineId)}>Remove line</button>}
+  </fieldset>;
   const warehouseName = (id: string) => warehouses.data?.find((item) => item.id === id)?.name ?? "Unknown warehouse";
   const productName = (id: string) => products.data?.find((item) => item.id === id)?.name ?? id.slice(0, 8);
   const action = (path: string, label: string) => <button disabled={mutation.isPending} onClick={() => {
     setErrorMessage("");
-    mutation.mutate({ path, body: {} });
+    mutation.mutate({ path, body: {}, tab });
   }}>{label}</button>;
 
   return <>
@@ -89,33 +125,27 @@ export default function StockOperations() {
           <tbody>{reorder.data.map((row) => <tr key={`${row.sku}-${row.warehouse}`}><td>{row.sku}</td><td>{row.product}</td><td>{row.warehouse}</td><td>{row.available}</td><td>{row.reorder_point}</td><td>{row.suggested_quantity}</td></tr>)}</tbody></table></div>}
     </section>
     <div className="panel-heading stock-tabs" role="tablist" aria-label="Inventory operations">
-      {(["transfers","adjustments","counts"] as const).map((value) => <button key={value} role="tab" aria-selected={tab===value} className={tab===value?"primary":""} onClick={() => { setTab(value); setErrorMessage(""); }}>
+      {(["transfers","adjustments","counts"] as const).map((value) => <button key={value} role="tab" aria-selected={tab===value} className={tab===value?"primary":""} onClick={() => { activeTab.current = value; formRef.current?.reset(); setTab(value); setErrorMessage(""); resetLines(); }}>
         {value === "transfers" ? "Warehouse transfers" : value === "adjustments" ? "Stock adjustments" : "Physical counts"}
       </button>)}
     </div>
     {errorMessage && <div className="error-box" role="alert">{errorMessage}</div>}
-    <form className="workflow-form panel stock-operation-form" onSubmit={onSubmit}>
+    <form key={tab} ref={formRef} className="workflow-form panel stock-operation-form" onSubmit={onSubmit}>
       {tab === "transfers" ? <>
         <div className="form-section-heading"><span>New movement</span><h2>Create a warehouse transfer</h2><p>Move stock between warehouses with an auditable in-transit record.</p></div>
         <label>From warehouse<select name="from_warehouse_id" required defaultValue=""><option value="" disabled>Select source</option>{warehouses.data?.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
         <label>To warehouse<select name="to_warehouse_id" required defaultValue=""><option value="" disabled>Select destination</option>{warehouses.data?.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
-        <label>Product<select name="product_id" required>{products.data?.map((row) => <option key={row.id} value={row.id}>{row.sku} · {row.name}</option>)}</select></label>
-        <label>Quantity<input name="quantity" type="number" min="0.0001" step="0.0001" required /></label>
+        <div className="stock-operation-lines"><div className="line-items-heading"><strong>Products</strong><button type="button" onClick={addLine}>Add product line</button></div>{lineIds.map(productLine)}</div>
       </> : tab === "adjustments" ? <>
         <div className="form-section-heading"><span>Controlled correction</span><h2>Submit a stock adjustment</h2><p>Every adjustment requires a reason and approval before posting.</p></div>
         <label>Warehouse<select name="warehouse_id" required>{warehouses.data?.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
-        <label>Product<select name="product_id" required>{products.data?.map((row) => <option key={row.id} value={row.id}>{row.sku} · {row.name}</option>)}</select></label>
-        <label>Physical quantity change<input name="quantity_delta" type="number" step="0.0001" defaultValue="0" /></label>
-        <label>Blocked quantity change<input name="blocked_delta" type="number" step="0.0001" defaultValue="0" /></label>
-        <label>Disposition<select name="disposition"><option value="resalable">Resalable / unblocked</option><option value="damaged">Damaged</option><option value="quarantined">Quarantined</option></select></label>
         <label>Reason<input name="reason" minLength={5} maxLength={500} required /></label>
-        <label>Line detail (optional)<input name="line_reason" maxLength={500} /></label>
+        <div className="stock-operation-lines"><div className="line-items-heading"><strong>Products</strong><button type="button" onClick={addLine}>Add product line</button></div>{lineIds.map(productLine)}</div>
       </> : <>
         <div className="form-section-heading"><span>Reconciliation</span><h2>Start a physical stock count</h2><p>Capture the observed quantity and reconcile it against the system snapshot.</p></div>
         <label>Warehouse<select name="warehouse_id" required>{warehouses.data?.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
-        <label>Product<select name="product_id" required>{products.data?.map((row) => <option key={row.id} value={row.id}>{row.sku} · {row.name}</option>)}</select></label>
-        <label>Counted physical quantity<input name="counted_qty" type="number" min="0" step="0.0001" required /></label>
         <label>Count reason<input name="reason" minLength={5} maxLength={500} required /></label>
+        <div className="stock-operation-lines"><div className="line-items-heading"><strong>Products</strong><button type="button" onClick={addLine}>Add product line</button></div>{lineIds.map(productLine)}</div>
       </>}
       <button className="primary" disabled={mutation.isPending || !warehouses.data?.length || !products.data?.length}>{mutation.isPending ? "Saving..." : tab==="transfers" ? "Create transfer" : tab==="adjustments" ? "Submit for approval" : "Create count"}</button>
     </form>

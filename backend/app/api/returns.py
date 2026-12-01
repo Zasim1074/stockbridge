@@ -12,12 +12,12 @@ from app import models as m, schemas as s, services as svc
 from app.services import reporting
 from app.core.config import settings
 from app.db.session import get_db
-from app.core.dependencies import allow, current_user
+from app.core.dependencies import allow, staff_user
 from app.core.security import decode, hash_password, token, token_hash, verify_password
 
 router = APIRouter()
 @router.get("/api/v1/returns",response_model=list[s.ReturnOut])
-def returns(db:Session=Depends(get_db),user:m.User=Depends(current_user)):
+def returns(db:Session=Depends(get_db),user:m.User=Depends(staff_user)):
     return db.scalars(select(m.ReturnDocument).where(
         m.ReturnDocument.organization_id==user.organization_id,
     ).order_by(m.ReturnDocument.created_at.desc(),m.ReturnDocument.id.desc())).all()

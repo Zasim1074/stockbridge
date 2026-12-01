@@ -12,12 +12,12 @@ from app import models as m, schemas as s, services as svc
 from app.services import reporting
 from app.core.config import settings
 from app.db.session import get_db
-from app.core.dependencies import allow, current_user
+from app.core.dependencies import allow, staff_user
 from app.core.security import decode, hash_password, token, token_hash, verify_password
 
 router = APIRouter()
 @router.get("/api/v1/sales-orders")
-def sales_orders(db:Session=Depends(get_db),user:m.User=Depends(current_user)): return db.scalars(select(m.SalesOrder).where(m.SalesOrder.organization_id==user.organization_id).order_by(m.SalesOrder.order_date.desc(),m.SalesOrder.id.desc())).all()
+def sales_orders(db:Session=Depends(get_db),user:m.User=Depends(staff_user)): return db.scalars(select(m.SalesOrder).where(m.SalesOrder.organization_id==user.organization_id).order_by(m.SalesOrder.order_date.desc(),m.SalesOrder.id.desc())).all()
 @router.post("/api/v1/sales-orders",status_code=201)
 def create_so(data:s.OrderIn,db:Session=Depends(get_db),user:m.User=Depends(allow(m.Role.SALES,m.Role.SALESPERSON))):
     row=m.SalesOrder(organization_id=user.organization_id,number=svc.sequence(db,user.organization_id,"SO"),customer_id=data.party_id,warehouse_id=data.warehouse_id,created_by=user.id,total=svc.order_total(data.items))
@@ -99,7 +99,7 @@ def sales_invoice(data:s.InvoiceIn,db:Session=Depends(get_db),user:m.User=Depend
     row=m.Invoice(organization_id=user.organization_id,number=svc.sequence(db,user.organization_id,"SI"),kind="sales",party_id=so.customer_id,source_id=so.id,invoice_date=data.invoice_date,due_date=data.invoice_date+timedelta(days=party.credit_days),total=total,outstanding=0,created_by=user.id,items=invoice_items)
     db.add(row); db.flush(); svc.post_invoice(db,user,row); db.commit(); return row
 @router.get("/api/v1/invoices")
-def invoices(kind:str|None=None,db:Session=Depends(get_db),user:m.User=Depends(current_user)):
+def invoices(kind:str|None=None,db:Session=Depends(get_db),user:m.User=Depends(staff_user)):
     stmt=select(m.Invoice).where(m.Invoice.organization_id==user.organization_id)
     if kind: stmt=stmt.where(m.Invoice.kind==kind)
     return db.scalars(stmt.order_by(m.Invoice.invoice_date.desc(),m.Invoice.id.desc())).all()

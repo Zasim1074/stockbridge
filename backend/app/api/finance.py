@@ -12,7 +12,7 @@ from app import models as m, schemas as s, services as svc
 from app.services import reporting
 from app.core.config import settings
 from app.db.session import get_db
-from app.core.dependencies import allow, current_user
+from app.core.dependencies import allow, staff_user
 from app.core.security import decode, hash_password, token, token_hash, verify_password
 
 router = APIRouter()
@@ -23,7 +23,7 @@ def payment(data:s.PaymentIn,db:Session=Depends(get_db),user:m.User=Depends(allo
     for x in data.allocations: row.allocations.append(m.PaymentAllocation(invoice_id=x.invoice_id,amount=x.amount))
     db.add(row); db.flush(); svc.post_payment(db,user,row); db.commit(); return row
 @router.get("/api/v1/payments")
-def payments(db:Session=Depends(get_db),user:m.User=Depends(current_user)):
+def payments(db:Session=Depends(get_db),user:m.User=Depends(staff_user)):
     rows=db.scalars(select(m.Payment).where(m.Payment.organization_id==user.organization_id).order_by(m.Payment.payment_date.desc(),m.Payment.id.desc())).all()
     reversed_ids=set(db.scalars(select(m.FinancialReversal.source_id).where(
         m.FinancialReversal.organization_id==user.organization_id,
@@ -51,7 +51,7 @@ def reverse_payment(id:UUID,data:s.ReversalIn,db:Session=Depends(get_db),user:m.
     return reversal
 
 @router.get("/api/v1/expense-categories",response_model=list[s.ExpenseCategoryOut])
-def expense_categories(db:Session=Depends(get_db),user:m.User=Depends(current_user)):
+def expense_categories(db:Session=Depends(get_db),user:m.User=Depends(staff_user)):
     return db.scalars(select(m.ExpenseCategory).where(
         m.ExpenseCategory.organization_id==user.organization_id,
         m.ExpenseCategory.is_active.is_(True),
@@ -81,7 +81,7 @@ def create_expense_category(data:s.ExpenseCategoryIn,db:Session=Depends(get_db),
     return row
 
 @router.get("/api/v1/expenses",response_model=list[s.ExpenseOut])
-def expenses(db:Session=Depends(get_db),user:m.User=Depends(current_user)):
+def expenses(db:Session=Depends(get_db),user:m.User=Depends(staff_user)):
     return db.scalars(select(m.Expense).where(
         m.Expense.organization_id==user.organization_id,
     ).order_by(m.Expense.expense_date.desc(),m.Expense.created_at.desc())).all()
@@ -127,7 +127,7 @@ def approve_expense(id:UUID,db:Session=Depends(get_db),user:m.User=Depends(allow
     return row
 
 @router.get("/api/v1/approvals")
-def approval_queue(db:Session=Depends(get_db),user:m.User=Depends(current_user)):
+def approval_queue(db:Session=Depends(get_db),user:m.User=Depends(staff_user)):
     pending=[]
     for row in db.scalars(select(m.Expense).where(
         m.Expense.organization_id==user.organization_id,m.Expense.status=="submitted",

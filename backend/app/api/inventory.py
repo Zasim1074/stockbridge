@@ -12,23 +12,23 @@ from app import models as m, schemas as s, services as svc
 from app.services import reporting
 from app.core.config import settings
 from app.db.session import get_db
-from app.core.dependencies import allow, current_user
+from app.core.dependencies import allow, staff_user
 from app.core.security import decode, hash_password, token, token_hash, verify_password
 
 router = APIRouter()
 @router.get("/api/v1/inventory/balances")
-def inventory(db:Session=Depends(get_db),user:m.User=Depends(current_user)):
+def inventory(db:Session=Depends(get_db),user:m.User=Depends(staff_user)):
     rows=db.execute(select(m.StockBalance,m.Product,m.Warehouse).join(m.Product,m.Product.id==m.StockBalance.product_id).join(m.Warehouse,m.Warehouse.id==m.StockBalance.warehouse_id).where(m.StockBalance.organization_id==user.organization_id).order_by(m.Product.name)).all()
     return [{"id":str(b.id),"sku":p.sku,"product":p.name,"warehouse":w.name,"physical":b.physical_qty,"reserved":b.reserved_qty,"blocked":b.blocked_qty,"available":b.physical_qty-b.reserved_qty-b.blocked_qty,"average_cost":b.average_cost,"value":svc.money(b.physical_qty*b.average_cost),"reorder_point":p.reorder_point} for b,p,w in rows]
 @router.get("/api/v1/inventory/movements")
-def stock_movements(product_id:UUID|None=None,warehouse_id:UUID|None=None,page_no:int=Query(1,alias="page",ge=1),size:int=Query(50,le=200),db:Session=Depends(get_db),user:m.User=Depends(current_user)):
+def stock_movements(product_id:UUID|None=None,warehouse_id:UUID|None=None,page_no:int=Query(1,alias="page",ge=1),size:int=Query(50,le=200),db:Session=Depends(get_db),user:m.User=Depends(staff_user)):
     stmt=select(m.StockMovement).where(m.StockMovement.organization_id==user.organization_id)
     if product_id: stmt=stmt.where(m.StockMovement.product_id==product_id)
     if warehouse_id: stmt=stmt.where(m.StockMovement.warehouse_id==warehouse_id)
     return page(stmt.order_by(m.StockMovement.created_at.desc(),m.StockMovement.id.desc()),db,page_no,size)
 
 @router.get("/api/v1/inventory/reorder-suggestions")
-def reorder_suggestions(db:Session=Depends(get_db),user:m.User=Depends(current_user)):
+def reorder_suggestions(db:Session=Depends(get_db),user:m.User=Depends(staff_user)):
     rows=db.execute(
         select(m.StockBalance,m.Product,m.Warehouse)
         .join(m.Product,m.Product.id==m.StockBalance.product_id)
@@ -50,7 +50,7 @@ def reorder_suggestions(db:Session=Depends(get_db),user:m.User=Depends(current_u
     } for balance,product,warehouse in rows]
 
 @router.get("/api/v1/inventory/transfers",response_model=list[s.StockTransferOut])
-def stock_transfers(db:Session=Depends(get_db),user:m.User=Depends(current_user)):
+def stock_transfers(db:Session=Depends(get_db),user:m.User=Depends(staff_user)):
     return db.scalars(select(m.StockTransfer).where(
         m.StockTransfer.organization_id==user.organization_id,
     ).order_by(m.StockTransfer.id.desc())).all()
@@ -115,7 +115,7 @@ def receive_stock_transfer(id:UUID,db:Session=Depends(get_db),user:m.User=Depend
     return transfer
 
 @router.get("/api/v1/inventory/adjustments",response_model=list[s.StockAdjustmentOut])
-def stock_adjustments(db:Session=Depends(get_db),user:m.User=Depends(current_user)):
+def stock_adjustments(db:Session=Depends(get_db),user:m.User=Depends(staff_user)):
     return db.scalars(select(m.StockAdjustment).where(
         m.StockAdjustment.organization_id==user.organization_id,
     ).order_by(m.StockAdjustment.created_at.desc())).all()
@@ -175,7 +175,7 @@ def approve_stock_adjustment(id:UUID,db:Session=Depends(get_db),user:m.User=Depe
     return adjustment
 
 @router.get("/api/v1/inventory/counts",response_model=list[s.StockCountOut])
-def stock_counts(db:Session=Depends(get_db),user:m.User=Depends(current_user)):
+def stock_counts(db:Session=Depends(get_db),user:m.User=Depends(staff_user)):
     return db.scalars(select(m.StockCount).where(
         m.StockCount.organization_id==user.organization_id,
     ).order_by(m.StockCount.created_at.desc())).all()

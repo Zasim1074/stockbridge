@@ -65,7 +65,7 @@ def test_logout_deletes_refresh_cookie_with_matching_attributes(monkeypatch):
 
 def _production_settings(
     cors_origins: str,
-    database_url: str = "postgresql://db.example/stockbridge",
+    database_url: str = "postgresql://postgres.project@aws-0-region.pooler.supabase.com:5432/postgres?sslmode=require",
 ) -> Settings:
     return Settings(
         environment="production",
@@ -87,8 +87,8 @@ def test_production_requires_https_cors_origin():
 
 
 def test_production_rejects_local_database_hosts():
-    with pytest.raises(ValidationError, match="production PostgreSQL host"):
+    with pytest.raises(ValidationError, match="Supabase PostgreSQL"):
         _production_settings(
             "https://frontend.example",
-            "postgresql://localhost/stockbridge",
+            "postgresql://user:password@localhost/stockbridge?sslmode=require",
         )

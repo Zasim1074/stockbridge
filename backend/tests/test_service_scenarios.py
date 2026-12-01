@@ -7,6 +7,9 @@ from fastapi import HTTPException
 
 from app import models as m
 from app import services as svc
+from app.services import finance as finance_services
+from app.services import purchasing as purchasing_services
+from app.services import sales as sales_services
 
 
 def test_grn_approval_adds_accepted_stock_and_tracks_rejected_quantity(monkeypatch):
@@ -27,10 +30,10 @@ def test_grn_approval_adds_accepted_stock_and_tracks_rejected_quantity(monkeypat
     )
     user = SimpleNamespace(organization_id=po.organization_id, id=uuid4())
     db = SimpleNamespace(scalar=lambda *_args, **_kwargs: po, add=lambda _row: None)
-    monkeypatch.setattr(svc, "balance", lambda *_args, **_kwargs: stock)
-    monkeypatch.setattr(svc, "audit", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(purchasing_services, "balance", lambda *_args, **_kwargs: stock)
+    monkeypatch.setattr(purchasing_services, "audit", lambda *_args, **_kwargs: None)
     journals=[]
-    monkeypatch.setattr(svc, "journal", lambda *_args, **_kwargs: journals.append(_args))
+    monkeypatch.setattr(purchasing_services, "journal", lambda *_args, **_kwargs: journals.append(_args))
 
     svc.approve_grn(db, user, receipt)
 
@@ -61,8 +64,8 @@ def test_grn_rejects_receipt_above_remaining_purchase_quantity(monkeypatch):
     )
     user = SimpleNamespace(organization_id=po.organization_id, id=uuid4())
     db = SimpleNamespace(scalar=lambda *_args, **_kwargs: po)
-    monkeypatch.setattr(svc, "balance", lambda *_args, **_kwargs: pytest.fail("stock must not be changed"))
-    monkeypatch.setattr(svc, "audit", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(purchasing_services, "balance", lambda *_args, **_kwargs: pytest.fail("stock must not be changed"))
+    monkeypatch.setattr(purchasing_services, "audit", lambda *_args, **_kwargs: None)
 
     with pytest.raises(HTTPException) as error:
         svc.approve_grn(db, user, receipt)
@@ -85,7 +88,7 @@ def test_sales_confirmation_holds_orders_over_credit_limit(monkeypatch):
     customer = SimpleNamespace(credit_limit=Decimal("100"))
     db = SimpleNamespace(get=lambda *_args: customer, scalar=lambda *_args, **_kwargs: Decimal("0"))
     user = SimpleNamespace(organization_id=order.organization_id, id=uuid4())
-    monkeypatch.setattr(svc, "audit", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(sales_services, "audit", lambda *_args, **_kwargs: None)
 
     with pytest.raises(HTTPException) as error:
         svc.confirm_sales(db, user, order)
@@ -114,8 +117,8 @@ def test_expense_requires_a_distinct_approver_and_posts_to_category_account(monk
     results=iter((category,account))
     db.scalar=lambda *_args,**_kwargs:next(results)
     journals=[]
-    monkeypatch.setattr(svc,"journal",lambda *_args,**_kwargs:journals.append(_args))
-    monkeypatch.setattr(svc,"audit",lambda *_args,**_kwargs:None)
+    monkeypatch.setattr(finance_services,"journal",lambda *_args,**_kwargs:journals.append(_args))
+    monkeypatch.setattr(finance_services,"audit",lambda *_args,**_kwargs:None)
     svc.approve_expense(db,manager,expense)
 
     assert expense.status=="approved"
@@ -136,8 +139,8 @@ def test_sales_confirmation_reserves_stock_when_override_is_authorized(monkeypat
     )
     db = SimpleNamespace(get=lambda *_args: customer, scalar=lambda *_args, **_kwargs: Decimal("0"))
     user = SimpleNamespace(organization_id=order.organization_id, id=uuid4())
-    monkeypatch.setattr(svc, "balance", lambda *_args, **_kwargs: stock)
-    monkeypatch.setattr(svc, "audit", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(sales_services, "balance", lambda *_args, **_kwargs: stock)
+    monkeypatch.setattr(sales_services, "audit", lambda *_args, **_kwargs: None)
 
     svc.confirm_sales(db, user, order, "Approved by owner")
 
@@ -155,7 +158,7 @@ def test_sales_confirmation_rejects_unavailable_stock(monkeypatch):
     )
     db = SimpleNamespace(get=lambda *_args: customer, scalar=lambda *_args, **_kwargs: Decimal("0"))
     user = SimpleNamespace(organization_id=order.organization_id, id=uuid4())
-    monkeypatch.setattr(svc, "balance", lambda *_args, **_kwargs: stock)
+    monkeypatch.setattr(sales_services, "balance", lambda *_args, **_kwargs: stock)
 
     with pytest.raises(HTTPException) as error:
         svc.confirm_sales(db, user, order)
@@ -177,8 +180,8 @@ def test_cancelling_confirmed_sales_order_releases_only_undispatched_reservation
     stock = SimpleNamespace(reserved_qty=Decimal("6"), version=1)
     user = SimpleNamespace(organization_id=order.organization_id, id=uuid4())
     db = SimpleNamespace(scalar=lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(svc, "balance", lambda *_args, **_kwargs: stock)
-    monkeypatch.setattr(svc, "audit", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(sales_services, "balance", lambda *_args, **_kwargs: stock)
+    monkeypatch.setattr(sales_services, "audit", lambda *_args, **_kwargs: None)
 
     svc.cancel_sales_order(db, user, order)
 
@@ -196,7 +199,7 @@ def test_cancelling_sales_order_rejects_when_reservation_is_missing(monkeypatch)
     )
     stock = SimpleNamespace(reserved_qty=Decimal("4"), version=1)
     db = SimpleNamespace(scalar=lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(svc, "balance", lambda *_args, **_kwargs: stock)
+    monkeypatch.setattr(sales_services, "balance", lambda *_args, **_kwargs: stock)
 
     with pytest.raises(HTTPException) as error:
         svc.cancel_sales_order(db, SimpleNamespace(organization_id=order.organization_id), order)
@@ -244,9 +247,9 @@ def test_dispatch_deducts_physical_stock_and_releases_reservation(monkeypatch):
     db = SimpleNamespace(scalar=lambda *_args, **_kwargs: order, add=lambda _row: None)
     user = SimpleNamespace(organization_id=order.organization_id, id=uuid4())
     journal = []
-    monkeypatch.setattr(svc, "balance", lambda *_args, **_kwargs: stock)
-    monkeypatch.setattr(svc, "journal", lambda *_args, **_kwargs: journal.append(_args))
-    monkeypatch.setattr(svc, "audit", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(sales_services, "balance", lambda *_args, **_kwargs: stock)
+    monkeypatch.setattr(sales_services, "journal", lambda *_args, **_kwargs: journal.append(_args))
+    monkeypatch.setattr(sales_services, "audit", lambda *_args, **_kwargs: None)
 
     svc.dispatch(db, user, delivery)
 
@@ -261,7 +264,7 @@ def test_dispatch_deducts_physical_stock_and_releases_reservation(monkeypatch):
 def test_delivery_must_be_picked_and_packed_before_dispatch(monkeypatch):
     user=SimpleNamespace(id=uuid4(),organization_id=uuid4())
     delivery=SimpleNamespace(status="pending",picked_at=None,packed_at=None)
-    monkeypatch.setattr(svc,"audit",lambda *_args,**_kwargs:None)
+    monkeypatch.setattr(sales_services,"audit",lambda *_args,**_kwargs:None)
     svc.pick_delivery(SimpleNamespace(),user,delivery)
     assert delivery.status=="picked"
     svc.pack_delivery(SimpleNamespace(),user,delivery)
@@ -296,9 +299,9 @@ def test_failed_delivery_return_reinstates_reserved_stock_and_reverses_cogs(monk
     db=SimpleNamespace(scalar=lambda *_args,**_kwargs:next(responses),add=lambda _row:None)
     user=SimpleNamespace(id=uuid4(),organization_id=org_id)
     journals=[]
-    monkeypatch.setattr(svc,"balance",lambda *_args,**_kwargs:stock)
-    monkeypatch.setattr(svc,"journal",lambda *_args,**_kwargs:journals.append(_args))
-    monkeypatch.setattr(svc,"audit",lambda *_args,**_kwargs:None)
+    monkeypatch.setattr(sales_services,"balance",lambda *_args,**_kwargs:stock)
+    monkeypatch.setattr(sales_services,"journal",lambda *_args,**_kwargs:journals.append(_args))
+    monkeypatch.setattr(sales_services,"audit",lambda *_args,**_kwargs:None)
 
     svc.return_failed_delivery(db,user,delivery)
 
@@ -389,8 +392,8 @@ def test_invoice_posting_posts_balance_and_journal(monkeypatch, kind, expected_s
     )
     user = SimpleNamespace(organization_id=uuid4(), id=uuid4())
     posted = []
-    monkeypatch.setattr(svc, "journal", lambda *_args, **_kwargs: posted.append(_args))
-    monkeypatch.setattr(svc, "audit", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(finance_services, "journal", lambda *_args, **_kwargs: posted.append(_args))
+    monkeypatch.setattr(finance_services, "audit", lambda *_args, **_kwargs: None)
 
     svc.post_invoice(SimpleNamespace(), user, invoice)
 
@@ -501,8 +504,8 @@ def test_payment_allocation_reduces_invoice_and_posts_journal(monkeypatch):
     user = SimpleNamespace(organization_id=uuid4(), id=uuid4())
     db = SimpleNamespace(scalar=lambda *_args, **_kwargs: invoice)
     posted = []
-    monkeypatch.setattr(svc, "journal", lambda *_args, **_kwargs: posted.append(_args))
-    monkeypatch.setattr(svc, "audit", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(finance_services, "journal", lambda *_args, **_kwargs: posted.append(_args))
+    monkeypatch.setattr(finance_services, "audit", lambda *_args, **_kwargs: None)
 
     svc.post_payment(db, user, payment)
 
@@ -523,8 +526,8 @@ def test_payment_posts_unallocated_remainder_as_customer_advance(monkeypatch):
     )
     db = SimpleNamespace(scalar=lambda *_args, **_kwargs: invoice)
     posted = []
-    monkeypatch.setattr(svc, "journal", lambda *_args, **_kwargs: posted.append(_args))
-    monkeypatch.setattr(svc, "audit", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(finance_services, "journal", lambda *_args, **_kwargs: posted.append(_args))
+    monkeypatch.setattr(finance_services, "audit", lambda *_args, **_kwargs: None)
 
     svc.post_payment(db, SimpleNamespace(organization_id=uuid4()), payment)
 
@@ -539,8 +542,8 @@ def test_unallocated_supplier_payment_posts_supplier_advance(monkeypatch):
         number="PAY-000001", amount=Decimal("60"), allocations=[],
     )
     posted = []
-    monkeypatch.setattr(svc, "journal", lambda *_args, **_kwargs: posted.append(_args))
-    monkeypatch.setattr(svc, "audit", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(finance_services, "journal", lambda *_args, **_kwargs: posted.append(_args))
+    monkeypatch.setattr(finance_services, "audit", lambda *_args, **_kwargs: None)
 
     svc.post_payment(
         SimpleNamespace(),
@@ -559,8 +562,8 @@ def test_payment_posts_to_cash_or_bank_book_according_to_method(monkeypatch, met
         number="REC-BOOK", amount=Decimal("10"), allocations=[], method=method,
     )
     posted = []
-    monkeypatch.setattr(svc, "journal", lambda *_args, **_kwargs: posted.append(_args))
-    monkeypatch.setattr(svc, "audit", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(finance_services, "journal", lambda *_args, **_kwargs: posted.append(_args))
+    monkeypatch.setattr(finance_services, "audit", lambda *_args, **_kwargs: None)
 
     svc.post_payment(
         SimpleNamespace(),
@@ -591,8 +594,8 @@ def test_unallocated_payment_can_later_be_allocated_to_invoice(monkeypatch):
     db_results = iter([None, invoice])
     user = SimpleNamespace(organization_id=org_id, id=uuid4())
     journal = []
-    monkeypatch.setattr(svc, "journal", lambda *_args, **_kwargs: journal.append(_args))
-    monkeypatch.setattr(svc, "audit", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(finance_services, "journal", lambda *_args, **_kwargs: journal.append(_args))
+    monkeypatch.setattr(finance_services, "audit", lambda *_args, **_kwargs: None)
 
     svc.allocate_payment(
         db, user, payment,

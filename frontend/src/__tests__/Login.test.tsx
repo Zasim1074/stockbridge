@@ -44,5 +44,7 @@ describe("Login reCAPTCHA", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Google reCAPTCHA is not configured for this environment.",
     );
+    expect(screen.getByText("Sample workspace preview")).toBeInTheDocument();
+    expect(screen.getByText("Illustrative data")).toBeInTheDocument();
   });
 });

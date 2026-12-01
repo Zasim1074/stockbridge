@@ -1,7 +1,7 @@
 import re
 
 SUPPORT_ANSWERS = [
-    {"question": "How do I change my password?", "answer": "Open your profile menu, choose Password & security, then enter your current password and a new password of at least 12 characters. Other sessions will be signed out.", "keywords": ["password", "reset", "login", "sign in"]},
+    {"question": "How do I change my password?", "answer": "For Account security, open your profile menu, choose Password & security, then enter your current password and a new password of at least 12 characters. Other sessions will be signed out.", "keywords": ["password", "reset", "login", "sign in"]},
     {"question": "Why is an order pending approval?", "answer": "Orders remain pending until a user with the required approval role reviews them. Open Approvals to see the queue and current status.", "keywords": ["approval", "pending", "approve", "order"]},
     {"question": "How do I correct inventory?", "answer": "Use Stock operations → Adjustments, enter the physical and blocked quantity changes with a reason, then submit it for approval.", "keywords": ["inventory", "stock", "quantity", "adjustment", "correct"]},
     {"question": "How do I record a customer payment?", "answer": "Open Payments, select the customer and method, enter the amount, and allocate it to invoices. Any remainder is kept as customer advance.", "keywords": ["payment", "customer", "receipt", "invoice", "advance"]},

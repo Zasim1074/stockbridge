@@ -49,7 +49,7 @@ export default function Support({ role }: { role: string }) {
     <div className="page-heading"><div><p>Help &amp; support</p><h1>Support center</h1></div></div>
     <div className="support-grid">
       <section className="panel support-chat">
-        <div className="panel-heading"><div><span>Instant help</span><h2>StockBridge assistant</h2></div><Bot size={19} /></div>
+        <div className="panel-heading"><div><span>Predefined help topics</span><h2>FAQ support assistant</h2><small>Answers come from a fixed help library; this is not an AI-powered assistant.</small></div><Bot size={19} /></div>
         <div className="chat-messages" aria-live="polite">{messages.map((message, index) => <div className={`chat-message ${message.from}`} key={index}>{message.text}</div>)}</div>
         <div className="quick-questions">{(faqs.data ?? []).slice(0, 4).map((item) => <button key={item.question} onClick={() => ask(item.question)} disabled={chat.isPending}>{item.question}</button>)}</div>
         <form className="chat-input" onSubmit={(event) => { event.preventDefault(); ask(question); }}><input aria-label="Ask support" value={question} onChange={(event) => setQuestion(event.target.value)} placeholder={faqs.isLoading ? "Loading support topics…" : "Describe your issue…"} /><button className="primary" aria-label="Send question" disabled={chat.isPending}><Send size={16} /></button></form>

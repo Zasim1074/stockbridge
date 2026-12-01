@@ -24,6 +24,12 @@ def current_user(
     return user
 
 
+def staff_user(user: User = Depends(current_user)):
+    if user.role == Role.CUSTOMER:
+        raise HTTPException(status_code=403, detail="Customer self-service is not available")
+    return user
+
+
 def allow(*roles: Role):
     def dependency(user: User = Depends(current_user)):
         if user.role not in roles and user.role != Role.OWNER:

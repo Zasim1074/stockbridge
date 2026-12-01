@@ -304,7 +304,7 @@ describe("returns", () => {
 });
 
 describe("inventory operations", () => {
-  it("creates a traceable warehouse transfer", async () => {
+  it("creates multi-product transfers, adjustments, and physical counts", async () => {
     const user = userEvent.setup();
     vi.mocked(api.get).mockImplementation(async (url) => {
       if (url === "/api/v1/warehouses") return { data: [
@@ -313,22 +313,67 @@ describe("inventory operations", () => {
       ] } as never;
       if (url === "/api/v1/products") return { data: { items: [
         { id: "product-1", sku: "RICE-1", name: "Rice" },
+        { id: "product-2", sku: "OIL-1", name: "Oil" },
       ] } } as never;
       return { data: [] } as never;
     });
     vi.mocked(api.post).mockResolvedValue({ data: {} } as never);
+    let resolveTransfer: (() => void) | undefined;
+    vi.mocked(api.post).mockImplementationOnce(() => new Promise((resolve) => {
+      resolveTransfer = () => resolve({ data: {} } as never);
+    }) as never);
 
     renderApp(<StockOperations />);
     expect(await screen.findAllByRole("option", { name: "Main Warehouse" })).toHaveLength(2);
     await user.selectOptions(await screen.findByLabelText("From warehouse"), "wh-1");
     await user.selectOptions(screen.getByLabelText("To warehouse"), "wh-2");
-    await user.type(screen.getByLabelText("Quantity"), "2");
+    await user.selectOptions(screen.getAllByLabelText("Product")[0], "product-1");
+    await user.type(screen.getAllByLabelText("Quantity")[0], "2");
+    await user.click(screen.getByRole("button", { name: "Add product line" }));
+    await user.selectOptions(screen.getAllByLabelText("Product")[1], "product-2");
+    await user.type(screen.getAllByLabelText("Quantity")[1], "3");
     await user.click(screen.getByRole("button", { name: "Create transfer" }));
+    expect(await screen.findByRole("button", { name: "Saving..." })).toBeDisabled();
 
     await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/v1/inventory/transfers", {
       from_warehouse_id: "wh-1",
       to_warehouse_id: "wh-2",
-      items: [{ product_id: "product-1", quantity: 2 }],
+      items: [{ product_id: "product-1", quantity: 2 }, { product_id: "product-2", quantity: 3 }],
+    }));
+    resolveTransfer?.();
+    await screen.findByRole("button", { name: "Create transfer" });
+
+    await user.click(screen.getByRole("tab", { name: "Stock adjustments" }));
+    await user.type(screen.getByLabelText("Reason"), "Cycle count correction");
+    await user.selectOptions(screen.getAllByLabelText("Product")[0], "product-1");
+    await user.type(screen.getAllByLabelText("Physical quantity change")[0], "2");
+    await user.click(screen.getByRole("button", { name: "Add product line" }));
+    await user.selectOptions(screen.getAllByLabelText("Product")[1], "product-2");
+    await user.type(screen.getAllByLabelText("Physical quantity change")[1], "-1");
+    await user.click(screen.getByRole("button", { name: "Submit for approval" }));
+
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/v1/inventory/adjustments", {
+      warehouse_id: "wh-1",
+      reason: "Cycle count correction",
+      items: [
+        { product_id: "product-1", quantity_delta: 2, blocked_delta: 0, disposition: "resalable", reason: null },
+        { product_id: "product-2", quantity_delta: -1, blocked_delta: 0, disposition: "resalable", reason: null },
+      ],
+    }));
+
+    await user.click(screen.getByRole("tab", { name: "Physical counts" }));
+    await user.type(screen.getByLabelText("Count reason"), "Monthly warehouse count");
+    await user.selectOptions(screen.getAllByLabelText("Product")[0], "product-1");
+    await user.type(screen.getAllByLabelText("Counted physical quantity")[0], "12");
+    await user.click(screen.getByRole("button", { name: "Add product line" }));
+    await user.selectOptions(screen.getAllByLabelText("Product")[1], "product-2");
+    await user.type(screen.getAllByLabelText("Counted physical quantity")[1], "7");
+    await user.click(screen.getByRole("button", { name: "Create count" }));
+
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/v1/inventory/counts", {
+      warehouse_id: "wh-1",
+      reason: "Monthly warehouse count",
+      items: [{ product_id: "product-1", counted_qty: 12 }, { product_id: "product-2", counted_qty: 7 }],
     }));
   });
 });

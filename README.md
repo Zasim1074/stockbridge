@@ -65,17 +65,31 @@ Each team updates the same business record instead of passing disconnected sprea
 <a id="slide-04"></a>
 ## 04 / Try the local demo
 
-You need Docker and Node.js. First create the local settings file:
+You need Docker and Node.js, plus a **dedicated development Supabase project**. Localhost runs only the frontend and API; all database records and attachments persist in Supabase. Never point this development setup at the production project. First create the local settings file:
 
 ```bash
 cp .env.example .env
 ```
 
-Add a matching Google reCAPTCHA v2 site key and secret to `.env`; allow `localhost` for that key. For production, put the matching site key in Vercel and secret in Railway, and allow the deployed domain in Google reCAPTCHA. Then start the API and database:
+Set `DATABASE_URL` to the development project's PostgreSQL connection-pooler URL with `sslmode=require`, and set `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `STORAGE_BACKEND=supabase` using that same development project. Keep the service-role key only in the backend `.env`; never add it to a `VITE_` variable. Create the private `stockbridge-documents` bucket in the development project's Storage settings. Add a matching Google reCAPTCHA v2 site key and secret to `.env`; allow `localhost` for that key. For production, use a separate Supabase project and put its database URL and storage credentials in Railway, while Vercel gets only the public site key. Allow the deployed domain in Google reCAPTCHA.
+
+Start the API (no local database container or filesystem storage is used):
 
 ```bash
 cd backend
-docker compose up --build
+docker compose --env-file ../.env up --build
+```
+
+After confirming the configured Supabase project is the development project, apply schema changes explicitly:
+
+```bash
+docker compose --env-file ../.env exec backend alembic upgrade head
+```
+
+Only seed demo data in that same development project:
+
+```bash
+docker compose --env-file ../.env exec backend python -m app.seed
 ```
 
 In another terminal, start the web app:
@@ -100,7 +114,7 @@ Open <http://localhost:5173>, complete the reCAPTCHA check, and choose a local d
 | Sales manager | Not seeded | Not seeded |
 | Customer | Not seeded | Not seeded |
 
-The local seed creates the seven listed accounts only when those email addresses do not already exist; it does not reset existing passwords. Sales manager and customer are defined roles but have no seeded demo accounts. Customer self-service is not yet available.
+The development seed creates the seven listed accounts only when those email addresses do not already exist; it does not reset existing passwords. Sales manager and customer are defined roles but have no seeded demo accounts. Customer self-service is not yet available. Do not run the seed against production.
 
 **These are local development demo credentials only. Never use them for live business or production.** The demo seed is disabled in production. Keep `.env` on your machine; production settings belong in the hosting providers.
 

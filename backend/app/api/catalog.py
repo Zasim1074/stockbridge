@@ -12,14 +12,14 @@ from app import models as m, schemas as s, services as svc
 from app.services import reporting
 from app.core.config import settings
 from app.db.session import get_db
-from app.core.dependencies import allow, current_user
+from app.core.dependencies import allow, staff_user
 from app.core.security import decode, hash_password, token, token_hash, verify_password
 from app.repositories.common import paginate
 
 router = APIRouter()
 
 @router.get("/api/v1/parties")
-def parties(search:str="",kind:m.PartyKind|None=None,page_no:int=Query(1,alias="page",ge=1),size:int=Query(20,le=100),db:Session=Depends(get_db),user:m.User=Depends(current_user)):
+def parties(search:str="",kind:m.PartyKind|None=None,page_no:int=Query(1,alias="page",ge=1),size:int=Query(20,le=100),db:Session=Depends(get_db),user:m.User=Depends(staff_user)):
     stmt=select(m.Party).where(m.Party.organization_id==user.organization_id)
     if search: stmt=stmt.where(or_(m.Party.name.ilike(f"%{search}%"),m.Party.code.ilike(f"%{search}%")))
     if kind: stmt=stmt.where(or_(m.Party.kind==kind,m.Party.kind==m.PartyKind.BOTH))
@@ -28,7 +28,7 @@ def parties(search:str="",kind:m.PartyKind|None=None,page_no:int=Query(1,alias="
 def create_party(data:s.PartyIn,db:Session=Depends(get_db),user:m.User=Depends(allow(m.Role.SALES,m.Role.PURCHASE))):
     row=m.Party(organization_id=user.organization_id,**data.model_dump()); db.add(row); db.flush(); svc.audit(db,user,"party.create",row); db.commit(); return row
 @router.get("/api/v1/parties/{id}",response_model=s.PartyOut)
-def party_detail(id:UUID,db:Session=Depends(get_db),user:m.User=Depends(current_user)):
+def party_detail(id:UUID,db:Session=Depends(get_db),user:m.User=Depends(staff_user)):
     row=db.scalar(select(m.Party).where(m.Party.id==id,m.Party.organization_id==user.organization_id))
     if not row: raise HTTPException(404,"Party not found")
     return row
@@ -39,7 +39,7 @@ def update_party(id:UUID,data:s.PartyIn,db:Session=Depends(get_db),user:m.User=D
     for key,value in data.model_dump().items(): setattr(row,key,value)
     svc.audit(db,user,"party.update",row); db.commit(); return row
 @router.get("/api/v1/products")
-def products(search:str="",page_no:int=Query(1,alias="page",ge=1),size:int=Query(20,le=100),db:Session=Depends(get_db),user:m.User=Depends(current_user)):
+def products(search:str="",page_no:int=Query(1,alias="page",ge=1),size:int=Query(20,le=100),db:Session=Depends(get_db),user:m.User=Depends(staff_user)):
     stmt=select(m.Product).where(m.Product.organization_id==user.organization_id)
     if search: stmt=stmt.where(or_(m.Product.name.ilike(f"%{search}%"),m.Product.sku.ilike(f"%{search}%")))
     return paginate(db,stmt.order_by(m.Product.name,m.Product.id),page_no,size)
@@ -47,7 +47,7 @@ def products(search:str="",page_no:int=Query(1,alias="page",ge=1),size:int=Query
 def create_product(data:s.ProductIn,db:Session=Depends(get_db),user:m.User=Depends(allow(m.Role.INVENTORY))):
     row=m.Product(organization_id=user.organization_id,**data.model_dump()); db.add(row); db.flush(); svc.audit(db,user,"product.create",row); db.commit(); return row
 @router.get("/api/v1/products/{id}",response_model=s.ProductOut)
-def product_detail(id:UUID,db:Session=Depends(get_db),user:m.User=Depends(current_user)):
+def product_detail(id:UUID,db:Session=Depends(get_db),user:m.User=Depends(staff_user)):
     row=db.scalar(select(m.Product).where(m.Product.id==id,m.Product.organization_id==user.organization_id))
     if not row: raise HTTPException(404,"Product not found")
     return row
@@ -58,7 +58,7 @@ def update_product(id:UUID,data:s.ProductIn,db:Session=Depends(get_db),user:m.Us
     for key,value in data.model_dump().items(): setattr(row,key,value)
     svc.audit(db,user,"product.update",row); db.commit(); return row
 @router.get("/api/v1/warehouses",response_model=list[s.WarehouseOut])
-def warehouses(db:Session=Depends(get_db),user:m.User=Depends(current_user)):
+def warehouses(db:Session=Depends(get_db),user:m.User=Depends(staff_user)):
     return db.scalars(select(m.Warehouse).where(m.Warehouse.organization_id==user.organization_id).order_by(m.Warehouse.name)).all()
 @router.post("/api/v1/warehouses",response_model=s.WarehouseOut,status_code=201)
 def create_warehouse(data:s.WarehouseIn,db:Session=Depends(get_db),user:m.User=Depends(allow(m.Role.INVENTORY))):
@@ -70,7 +70,7 @@ def update_warehouse(id:UUID,data:s.WarehouseIn,db:Session=Depends(get_db),user:
     for key,value in data.model_dump().items(): setattr(row,key,value)
     svc.audit(db,user,"warehouse.update",row); db.commit(); return row
 @router.get("/api/v1/parties/{id}/ledger")
-def party_ledger(id:UUID,db:Session=Depends(get_db),user:m.User=Depends(current_user)):
+def party_ledger(id:UUID,db:Session=Depends(get_db),user:m.User=Depends(staff_user)):
     party=db.scalar(select(m.Party).where(m.Party.id==id,m.Party.organization_id==user.organization_id))
     if not party: raise HTTPException(404,"Party not found")
     rows=db.execute(select(m.JournalEntry,m.JournalLine,m.Account)

@@ -12,12 +12,12 @@ from app import models as m, schemas as s, services as svc
 from app.services import reporting
 from app.core.config import settings
 from app.db.session import get_db
-from app.core.dependencies import allow, current_user
+from app.core.dependencies import allow, staff_user
 from app.core.security import decode, hash_password, token, token_hash, verify_password
 
 router = APIRouter()
 @router.get("/api/v1/reports/ageing")
-def ageing(kind:str=Query(pattern="^(sales|purchase)$"),db:Session=Depends(get_db),user:m.User=Depends(current_user)):
+def ageing(kind:str=Query(pattern="^(sales|purchase)$"),db:Session=Depends(get_db),user:m.User=Depends(staff_user)):
     today=__import__('datetime').date.today(); rows=db.execute(select(m.Invoice,m.Party).join(m.Party).where(m.Invoice.organization_id==user.organization_id,m.Invoice.kind==kind,m.Invoice.status==m.DocStatus.POSTED,m.Invoice.outstanding>0).order_by(m.Invoice.due_date)).all()
     out=[]
     for inv,party in rows:
@@ -87,7 +87,7 @@ def export_report(report:str=Query(pattern="^(general-ledger|trial-balance|profi
 @router.get("/api/v1/audit")
 def audits(db:Session=Depends(get_db),user:m.User=Depends(allow(m.Role.OWNER))): return db.scalars(select(m.AuditLog).where(m.AuditLog.organization_id==user.organization_id).order_by(m.AuditLog.created_at.desc()).limit(100)).all()
 @router.get("/api/v1/dashboard",response_model=s.DashboardOut)
-def dashboard(db:Session=Depends(get_db),user:m.User=Depends(current_user)):
+def dashboard(db:Session=Depends(get_db),user:m.User=Depends(staff_user)):
     org=user.organization_id
     total=lambda stmt: Decimal(db.scalar(stmt) or 0)
     sales=total(select(func.sum(m.Invoice.total)).where(m.Invoice.organization_id==org,m.Invoice.kind=="sales",m.Invoice.status==m.DocStatus.POSTED))-total(select(func.sum(m.ReturnDocument.total)).where(m.ReturnDocument.organization_id==org,m.ReturnDocument.kind=="sales",m.ReturnDocument.status=="posted")); purchases=total(select(func.sum(m.Invoice.total)).where(m.Invoice.organization_id==org,m.Invoice.kind=="purchase",m.Invoice.status==m.DocStatus.POSTED))-total(select(func.sum(m.ReturnDocument.total)).where(m.ReturnDocument.organization_id==org,m.ReturnDocument.kind=="purchase",m.ReturnDocument.status=="posted"))

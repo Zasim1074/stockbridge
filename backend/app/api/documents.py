@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app import models as m, schemas as s, services as svc
 from app.services import reporting, storage
 from app.db.session import get_db
-from app.core.dependencies import allow, current_user
+from app.core.dependencies import allow, staff_user
 from app.core.security import decode, hash_password, token, token_hash, verify_password
 
 router = APIRouter()
@@ -45,7 +45,7 @@ def _attachment_roles(kind:str,document):
     return (m.Role.OWNER,m.Role.ACCOUNTANT)
 
 @router.get("/api/v1/documents/{kind}/{id}/attachments",response_model=list[s.AttachmentOut])
-def document_attachments(kind:str,id:UUID,db:Session=Depends(get_db),user:m.User=Depends(current_user)):
+def document_attachments(kind:str,id:UUID,db:Session=Depends(get_db),user:m.User=Depends(staff_user)):
     document=_attachment_entity(db,user,kind,id)
     if user.role not in _attachment_roles(kind,document):
         raise HTTPException(403,"Permission denied")
@@ -58,7 +58,7 @@ def document_attachments(kind:str,id:UUID,db:Session=Depends(get_db),user:m.User
 @router.post("/api/v1/documents/{kind}/{id}/attachments",response_model=s.AttachmentOut,status_code=201)
 async def upload_document_attachment(
     kind:str,id:UUID,file:UploadFile=File(...),db:Session=Depends(get_db),
-    user:m.User=Depends(current_user),
+    user:m.User=Depends(staff_user),
 ):
     document=_attachment_entity(db,user,kind,id)
     if user.role not in _attachment_roles(kind,document):
@@ -98,7 +98,7 @@ async def upload_document_attachment(
     return row
 
 @router.get("/api/v1/attachments/{id}")
-def download_attachment(id:UUID,db:Session=Depends(get_db),user:m.User=Depends(current_user)):
+def download_attachment(id:UUID,db:Session=Depends(get_db),user:m.User=Depends(staff_user)):
     row=db.scalar(select(m.DocumentAttachment).where(
         m.DocumentAttachment.id==id,m.DocumentAttachment.organization_id==user.organization_id,
     ))
@@ -112,7 +112,7 @@ def download_attachment(id:UUID,db:Session=Depends(get_db),user:m.User=Depends(c
     return Response(content=content,media_type=row.content_type,headers={"Content-Disposition":f"attachment; filename*=UTF-8''{filename}"})
 
 @router.get("/api/v1/documents/{kind}/{id}")
-def document_detail(kind:str,id:UUID,db:Session=Depends(get_db),user:m.User=Depends(current_user)):
+def document_detail(kind:str,id:UUID,db:Session=Depends(get_db),user:m.User=Depends(staff_user)):
     models={
         "purchase":m.PurchaseOrder,"sales":m.SalesOrder,"goods-receipts":m.GoodsReceipt,
         "purchase-invoices":m.Invoice,"sales-invoices":m.Invoice,"deliveries":m.Delivery,

@@ -12,7 +12,7 @@ from app import models as m, schemas as s, services as svc
 from app.services import reporting
 from app.core.config import settings
 from app.db.session import get_db
-from app.core.dependencies import allow, current_user
+from app.core.dependencies import allow, staff_user
 from app.core.security import decode, hash_password, token, token_hash, verify_password
 
 router = APIRouter()
@@ -26,7 +26,7 @@ def create_delivery(data:s.DeliveryIn,db:Session=Depends(get_db),user:m.User=Dep
         row.items.append(m.DeliveryItem(sales_order_item_id=i.sales_order_item_id,product_id=items[i.sales_order_item_id].product_id,quantity=i.quantity))
     db.add(row); db.flush(); svc.audit(db,user,"delivery.create",row); db.commit(); return row
 @router.get("/api/v1/deliveries")
-def deliveries(db:Session=Depends(get_db),user:m.User=Depends(current_user)):
+def deliveries(db:Session=Depends(get_db),user:m.User=Depends(staff_user)):
     return db.scalars(select(m.Delivery).where(m.Delivery.organization_id==user.organization_id).order_by(m.Delivery.dispatched_at.desc().nullslast(),m.Delivery.id.desc())).all()
 @router.post("/api/v1/deliveries/{id}/pick")
 def pick_delivery(id:UUID,db:Session=Depends(get_db),user:m.User=Depends(allow(m.Role.WAREHOUSE))):
@@ -92,7 +92,7 @@ def record_delivery_collection(id:UUID,data:s.DeliveryCollectionIn,db:Session=De
     db.add(row); db.flush(); svc.audit(db,user,"delivery_collection.record",row,{"amount":str(row.amount)}); db.commit()
     return row
 @router.get("/api/v1/delivery-collections",response_model=list[s.DeliveryCollectionOut])
-def delivery_collections(db:Session=Depends(get_db),user:m.User=Depends(current_user)):
+def delivery_collections(db:Session=Depends(get_db),user:m.User=Depends(staff_user)):
     return db.scalars(select(m.DeliveryCollection).where(
         m.DeliveryCollection.organization_id==user.organization_id,
     ).order_by(m.DeliveryCollection.created_at.desc())).all()
