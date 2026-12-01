@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { api } from "../api";
 import "../styles/Auth.css";
 
-export default function Login() {
+export default function Login({ onAuthenticated }: { onAuthenticated: () => void }) {
   const navigate = useNavigate();
   const [email, setEmail] = useState("owner@distribuerp.test");
   const [password, setPassword] = useState("Owner@123");
@@ -17,8 +17,8 @@ export default function Login() {
     try {
       const { data } = await api.post("/api/v1/auth/login", { email, password });
       localStorage.setItem("access_token", data.access_token);
+      onAuthenticated();
       navigate("/", { replace: true });
-      window.location.reload();
     } catch {
       setError("Invalid email or password");
     } finally {

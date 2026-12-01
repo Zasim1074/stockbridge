@@ -1,12 +1,13 @@
 import { Navigate, Route, Routes, useNavigate } from "react-router-dom";
 import { useState } from "react";
-import { LayoutDashboard, Package, Users, ShoppingCart, Warehouse, ReceiptText, CreditCard, Truck, LogOut, Menu } from "lucide-react";
+import { LayoutDashboard, Package, Users, ShoppingCart, Warehouse, ReceiptText, CreditCard, Truck, LogOut, Menu, Building2, ClipboardList } from "lucide-react";
 import Login from "./pages/Login";
 import Dashboard from "./pages/Dashboard";
 import Parties from "./pages/Parties";
 import Products from "./pages/Products";
 import Inventory from "./pages/Inventory";
 import Documents from "./pages/Documents";
+import Warehouses from "./pages/Warehouses";
 import "./styles/App.css";
 
 const navigation = [
@@ -14,17 +15,22 @@ const navigation = [
   { to: "/parties", label: "Parties", icon: Users },
   { to: "/products", label: "Products", icon: Package },
   { to: "/purchases", label: "Purchases", icon: ShoppingCart },
+  { to: "/goods-receipts", label: "Goods receipts", icon: ClipboardList },
+  { to: "/purchase-invoices", label: "Supplier invoices", icon: ReceiptText },
   { to: "/inventory", label: "Inventory", icon: Warehouse },
+  { to: "/warehouses", label: "Warehouses", icon: Building2 },
   { to: "/sales", label: "Sales", icon: ReceiptText },
+  { to: "/sales-invoices", label: "Customer invoices", icon: ReceiptText },
   { to: "/deliveries", label: "Deliveries", icon: Truck },
   { to: "/payments", label: "Payments", icon: CreditCard },
 ];
 
-function Shell() {
+function Shell({ onSignOut }: { onSignOut: () => void }) {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const logout = () => {
     localStorage.removeItem("access_token");
+    onSignOut();
     navigate("/login");
   };
   return (
@@ -51,8 +57,12 @@ function Shell() {
             <Route path="/parties" element={<Parties />} />
             <Route path="/products" element={<Products />} />
             <Route path="/inventory" element={<Inventory />} />
+            <Route path="/warehouses" element={<Warehouses />} />
             <Route path="/purchases" element={<Documents kind="purchase" />} />
+            <Route path="/goods-receipts" element={<Documents kind="goods-receipts" />} />
+            <Route path="/purchase-invoices" element={<Documents kind="purchase-invoices" />} />
             <Route path="/sales" element={<Documents kind="sales" />} />
+            <Route path="/sales-invoices" element={<Documents kind="sales-invoices" />} />
             <Route path="/deliveries" element={<Documents kind="deliveries" />} />
             <Route path="/payments" element={<Documents kind="payments" />} />
             <Route path="*" element={<Navigate to="/" />} />
@@ -64,11 +74,11 @@ function Shell() {
 }
 
 export default function App() {
-  const authenticated = Boolean(localStorage.getItem("access_token"));
+  const [authenticated, setAuthenticated] = useState(() => Boolean(localStorage.getItem("access_token")));
   return (
     <Routes>
-      <Route path="/login" element={<Login />} />
-      <Route path="/*" element={authenticated ? <Shell /> : <Navigate to="/login" replace />} />
+      <Route path="/login" element={<Login onAuthenticated={() => setAuthenticated(true)} />} />
+      <Route path="/*" element={authenticated ? <Shell onSignOut={() => setAuthenticated(false)} /> : <Navigate to="/login" replace />} />
     </Routes>
   );
 }

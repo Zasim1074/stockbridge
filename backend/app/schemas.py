@@ -13,6 +13,8 @@ class PartyOut(PartyIn, ORM): id: UUID; is_active: bool
 class ProductIn(BaseModel):
     sku: str; name: str; category: str="General"; unit: str="piece"; hsn_code: str|None=None; tax_rate: Decimal=0; standard_cost: Decimal=0; selling_price: Decimal=0; reorder_point: Decimal=0
 class ProductOut(ProductIn, ORM): id: UUID; is_active: bool
+class WarehouseIn(BaseModel): code: str; name: str; address: str|None=None
+class WarehouseOut(WarehouseIn, ORM): id: UUID; organization_id: UUID
 class LineIn(BaseModel): product_id: UUID; quantity: Decimal=Field(gt=0); unit_price: Decimal=Field(ge=0); tax_rate: Decimal=Field(default=0, ge=0)
 class OrderIn(BaseModel): party_id: UUID; warehouse_id: UUID; items: list[LineIn]=Field(min_length=1)
 class ReceiptLineIn(BaseModel): purchase_order_item_id: UUID; accepted_qty: Decimal=Field(gt=0); rejected_qty: Decimal=Field(default=0, ge=0)
@@ -24,6 +26,7 @@ class DeliveryIn(BaseModel): sales_order_id: UUID; items: list[DeliveryLineIn]=F
 class CompleteDelivery(BaseModel): recipient_name: str=Field(min_length=2)
 class AllocationIn(BaseModel): invoice_id: UUID; amount: Decimal=Field(gt=0)
 class PaymentIn(BaseModel): direction: PaymentDirection; party_id: UUID; amount: Decimal=Field(gt=0); method: str; reference: str|None=None; payment_date: date=Field(default_factory=date.today); allocations: list[AllocationIn]=[]
+class PaymentAllocationsIn(BaseModel): allocations: list[AllocationIn]=Field(min_length=1)
 class DashboardOut(BaseModel):
     sales: Decimal; purchases: Decimal; gross_margin: Decimal; inventory_value: Decimal; receivables: Decimal; payables: Decimal; cash_in: Decimal; cash_out: Decimal; low_stock: int; pending_orders: int; recent: list[dict]
 

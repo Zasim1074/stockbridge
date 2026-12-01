@@ -62,6 +62,38 @@ def confirm_sales(db,user,order:m.SalesOrder,override_reason=None):
         stock.reserved_qty+=item.quantity; stock.version+=1
     order.status=m.DocStatus.CONFIRMED; order.confirmed_at=m.now(); order.override_reason=override_reason; audit(db,user,"sales_order.confirm",order,{"projected_exposure":str(projected),"override_reason":override_reason})
 
+def cancel_sales_order(db,user,order:m.SalesOrder):
+    if order.status in (m.DocStatus.DRAFT,m.DocStatus.CREDIT_HOLD):
+        order.status=m.DocStatus.CANCELLED
+        audit(db,user,"sales_order.cancel",order)
+        return
+    if order.status not in (m.DocStatus.CONFIRMED,m.DocStatus.PARTIAL):
+        raise HTTPException(409,"Sales order cannot be cancelled")
+    if db.scalar(select(m.Invoice.id).where(
+        m.Invoice.organization_id==user.organization_id,
+        m.Invoice.kind=="sales",
+        m.Invoice.source_id==order.id,
+    ).limit(1)):
+        raise HTTPException(409,"Sales order has an invoice and cannot be cancelled")
+    pending_by_product={}
+    stocks={}
+    for item in order.items:
+        remaining=item.quantity-item.dispatched_qty
+        if remaining<=0: continue
+        stock=balance(db,user.organization_id,order.warehouse_id,item.product_id)
+        key=item.product_id
+        pending_by_product[key]=pending_by_product.get(key,ZERO)+remaining
+        stocks[key]=stock
+    for product_id,remaining in pending_by_product.items():
+        if stocks[product_id].reserved_qty<remaining:
+            raise HTTPException(409,"Reserved stock is unavailable for cancellation")
+    for product_id,remaining in pending_by_product.items():
+        stock=stocks[product_id]
+        stock.reserved_qty-=remaining
+        stock.version+=1
+    order.status=m.DocStatus.CANCELLED
+    audit(db,user,"sales_order.cancel",order,{"released_reservations":{str(key):str(value) for key,value in pending_by_product.items()}})
+
 def dispatch(db,user,delivery:m.Delivery):
     if delivery.status=="dispatched": raise HTTPException(409,"Delivery already dispatched")
     order=db.scalar(select(m.SalesOrder).where(m.SalesOrder.id==delivery.sales_order_id,m.SalesOrder.organization_id==user.organization_id).with_for_update())
@@ -93,8 +125,50 @@ def post_payment(db,user,payment:m.Payment):
         if allocation.amount>inv.outstanding: raise HTTPException(422,"Allocation exceeds invoice outstanding")
         inv.outstanding-=allocation.amount; total+=allocation.amount
     if total>payment.amount: raise HTTPException(422,"Allocations exceed payment amount")
-    if total!=payment.amount: raise HTTPException(422,"Payment amount must be fully allocated")
     payment.allocated_amount=total
-    if payment.direction==m.PaymentDirection.RECEIPT: lines=[("CASH",None,payment.amount,0),("AR",payment.party_id,0,payment.amount)]
-    else: lines=[("AP",payment.party_id,payment.amount,0),("CASH",None,0,payment.amount)]
+    unallocated=payment.amount-total
+    if payment.direction==m.PaymentDirection.RECEIPT:
+        lines=[("CASH",None,payment.amount,0)]
+        if total: lines.append(("AR",payment.party_id,0,total))
+        if unallocated: lines.append(("CUSTOMER_ADVANCES",payment.party_id,0,unallocated))
+    else:
+        lines=[("CASH",None,0,payment.amount)]
+        if total: lines.append(("AP",payment.party_id,total,0))
+        if unallocated: lines.append(("SUPPLIER_ADVANCES",payment.party_id,unallocated,0))
     journal(db,user,"payment",payment.id,f"Post {payment.number}",lines); audit(db,user,"payment.post",payment)
+
+def allocate_payment(db,user,payment:m.Payment,allocations):
+    if payment.organization_id!=user.organization_id:
+        raise HTTPException(404,"Payment not found")
+    total=sum((Decimal(item.amount) for item in allocations),ZERO)
+    if payment.allocated_amount+total>payment.amount:
+        raise HTTPException(422,"Allocations exceed the unallocated payment amount")
+
+    expected="sales" if payment.direction==m.PaymentDirection.RECEIPT else "purchase"
+    for item in allocations:
+        existing=db.scalar(select(m.PaymentAllocation).where(
+            m.PaymentAllocation.payment_id==payment.id,
+            m.PaymentAllocation.invoice_id==item.invoice_id,
+        ))
+        if existing:
+            raise HTTPException(409,"This payment is already allocated to that invoice")
+        invoice=db.scalar(select(m.Invoice).where(
+            m.Invoice.id==item.invoice_id,
+            m.Invoice.organization_id==user.organization_id,
+        ).with_for_update())
+        if not invoice or invoice.party_id!=payment.party_id or invoice.kind!=expected or invoice.status!=m.DocStatus.POSTED:
+            raise HTTPException(422,"Invoice is not eligible for this payment")
+        if item.amount>invoice.outstanding:
+            raise HTTPException(422,"Allocation exceeds invoice outstanding")
+
+        allocation=m.PaymentAllocation(payment_id=payment.id,invoice_id=invoice.id,amount=item.amount)
+        db.add(allocation)
+        db.flush()
+        invoice.outstanding-=item.amount
+        payment.allocated_amount+=item.amount
+        if payment.direction==m.PaymentDirection.RECEIPT:
+            lines=[("CUSTOMER_ADVANCES",payment.party_id,item.amount,0),("AR",payment.party_id,0,item.amount)]
+        else:
+            lines=[("AP",payment.party_id,item.amount,0),("SUPPLIER_ADVANCES",payment.party_id,0,item.amount)]
+        journal(db,user,"payment_allocation",allocation.id,f"Allocate {payment.number}",lines)
+    audit(db,user,"payment.allocate",payment,{"allocated_amount":str(total)})

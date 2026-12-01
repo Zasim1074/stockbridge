@@ -29,6 +29,8 @@ def seed() -> None:
             ("INVENTORY", "Inventory", "asset"),
             ("GRNI", "Goods Received Not Invoiced", "asset"),
             ("AP", "Accounts Payable", "liability"),
+            ("CUSTOMER_ADVANCES", "Customer Advances", "liability"),
+            ("SUPPLIER_ADVANCES", "Supplier Advances", "asset"),
             ("SALES", "Sales Revenue", "income"),
             ("COGS", "Cost of Goods Sold", "expense"),
         ]

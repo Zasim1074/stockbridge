@@ -59,6 +59,17 @@ def parties(search:str="",kind:m.PartyKind|None=None,page_no:int=Query(1,alias="
 @app.post("/api/v1/parties",response_model=s.PartyOut,status_code=201)
 def create_party(data:s.PartyIn,db:Session=Depends(get_db),user:m.User=Depends(allow(m.Role.SALES,m.Role.PURCHASE))):
     row=m.Party(organization_id=user.organization_id,**data.model_dump()); db.add(row); db.flush(); svc.audit(db,user,"party.create",row); db.commit(); return row
+@app.get("/api/v1/parties/{id}",response_model=s.PartyOut)
+def party_detail(id:UUID,db:Session=Depends(get_db),user:m.User=Depends(current_user)):
+    row=db.scalar(select(m.Party).where(m.Party.id==id,m.Party.organization_id==user.organization_id))
+    if not row: raise HTTPException(404,"Party not found")
+    return row
+@app.put("/api/v1/parties/{id}",response_model=s.PartyOut)
+def update_party(id:UUID,data:s.PartyIn,db:Session=Depends(get_db),user:m.User=Depends(allow(m.Role.SALES,m.Role.PURCHASE))):
+    row=db.scalar(select(m.Party).where(m.Party.id==id,m.Party.organization_id==user.organization_id).with_for_update())
+    if not row: raise HTTPException(404,"Party not found")
+    for key,value in data.model_dump().items(): setattr(row,key,value)
+    svc.audit(db,user,"party.update",row); db.commit(); return row
 @app.get("/api/v1/products")
 def products(search:str="",page_no:int=Query(1,alias="page",ge=1),size:int=Query(20,le=100),db:Session=Depends(get_db),user:m.User=Depends(current_user)):
     stmt=select(m.Product).where(m.Product.organization_id==user.organization_id)
@@ -67,8 +78,40 @@ def products(search:str="",page_no:int=Query(1,alias="page",ge=1),size:int=Query
 @app.post("/api/v1/products",response_model=s.ProductOut,status_code=201)
 def create_product(data:s.ProductIn,db:Session=Depends(get_db),user:m.User=Depends(allow(m.Role.INVENTORY))):
     row=m.Product(organization_id=user.organization_id,**data.model_dump()); db.add(row); db.flush(); svc.audit(db,user,"product.create",row); db.commit(); return row
-@app.get("/api/v1/warehouses")
-def warehouses(db:Session=Depends(get_db),user:m.User=Depends(current_user)): return db.scalars(select(m.Warehouse).where(m.Warehouse.organization_id==user.organization_id).order_by(m.Warehouse.name)).all()
+@app.get("/api/v1/products/{id}",response_model=s.ProductOut)
+def product_detail(id:UUID,db:Session=Depends(get_db),user:m.User=Depends(current_user)):
+    row=db.scalar(select(m.Product).where(m.Product.id==id,m.Product.organization_id==user.organization_id))
+    if not row: raise HTTPException(404,"Product not found")
+    return row
+@app.put("/api/v1/products/{id}",response_model=s.ProductOut)
+def update_product(id:UUID,data:s.ProductIn,db:Session=Depends(get_db),user:m.User=Depends(allow(m.Role.INVENTORY))):
+    row=db.scalar(select(m.Product).where(m.Product.id==id,m.Product.organization_id==user.organization_id).with_for_update())
+    if not row: raise HTTPException(404,"Product not found")
+    for key,value in data.model_dump().items(): setattr(row,key,value)
+    svc.audit(db,user,"product.update",row); db.commit(); return row
+@app.get("/api/v1/warehouses",response_model=list[s.WarehouseOut])
+def warehouses(db:Session=Depends(get_db),user:m.User=Depends(current_user)):
+    return db.scalars(select(m.Warehouse).where(m.Warehouse.organization_id==user.organization_id).order_by(m.Warehouse.name)).all()
+@app.post("/api/v1/warehouses",response_model=s.WarehouseOut,status_code=201)
+def create_warehouse(data:s.WarehouseIn,db:Session=Depends(get_db),user:m.User=Depends(allow(m.Role.INVENTORY))):
+    row=m.Warehouse(organization_id=user.organization_id,**data.model_dump()); db.add(row); db.flush(); svc.audit(db,user,"warehouse.create",row); db.commit(); return row
+@app.put("/api/v1/warehouses/{id}",response_model=s.WarehouseOut)
+def update_warehouse(id:UUID,data:s.WarehouseIn,db:Session=Depends(get_db),user:m.User=Depends(allow(m.Role.INVENTORY))):
+    row=db.scalar(select(m.Warehouse).where(m.Warehouse.id==id,m.Warehouse.organization_id==user.organization_id).with_for_update())
+    if not row: raise HTTPException(404,"Warehouse not found")
+    for key,value in data.model_dump().items(): setattr(row,key,value)
+    svc.audit(db,user,"warehouse.update",row); db.commit(); return row
+@app.get("/api/v1/parties/{id}/ledger")
+def party_ledger(id:UUID,db:Session=Depends(get_db),user:m.User=Depends(current_user)):
+    party=db.scalar(select(m.Party).where(m.Party.id==id,m.Party.organization_id==user.organization_id))
+    if not party: raise HTTPException(404,"Party not found")
+    rows=db.execute(select(m.JournalEntry,m.JournalLine,m.Account)
+        .join(m.JournalLine,m.JournalLine.journal_entry_id==m.JournalEntry.id)
+        .join(m.Account,m.Account.id==m.JournalLine.account_id)
+        .where(m.JournalEntry.organization_id==user.organization_id,m.JournalLine.party_id==id)
+        .order_by(m.JournalEntry.entry_date,m.JournalEntry.id)
+    ).all()
+    return [{"journal_number":entry.number,"date":entry.entry_date,"description":entry.description,"account_code":account.code,"account_name":account.name,"debit":line.debit,"credit":line.credit} for entry,line,account in rows]
 
 @app.get("/api/v1/purchase-orders")
 def purchase_orders(db:Session=Depends(get_db),user:m.User=Depends(current_user)): return db.scalars(select(m.PurchaseOrder).where(m.PurchaseOrder.organization_id==user.organization_id).order_by(m.PurchaseOrder.created_at.desc())).all()
@@ -77,11 +120,23 @@ def create_po(data:s.OrderIn,db:Session=Depends(get_db),user:m.User=Depends(allo
     row=m.PurchaseOrder(organization_id=user.organization_id,number=svc.sequence(db,user.organization_id,"PO"),supplier_id=data.party_id,warehouse_id=data.warehouse_id,created_by=user.id,total=svc.order_total(data.items))
     for i in data.items: row.items.append(m.PurchaseOrderItem(product_id=i.product_id,quantity=i.quantity,unit_price=i.unit_price,tax_rate=i.tax_rate,line_total=svc.money(i.quantity*i.unit_price*(1+i.tax_rate/100))))
     db.add(row); db.flush(); svc.audit(db,user,"purchase_order.create",row); db.commit(); return row
+@app.put("/api/v1/purchase-orders/{id}")
+def update_po(id:UUID,data:s.OrderIn,db:Session=Depends(get_db),user:m.User=Depends(allow(m.Role.PURCHASE))):
+    row=db.scalar(select(m.PurchaseOrder).where(m.PurchaseOrder.id==id,m.PurchaseOrder.organization_id==user.organization_id).with_for_update())
+    if not row or row.status!=m.DocStatus.DRAFT: raise HTTPException(409,"Only draft purchase orders can be edited")
+    row.supplier_id=data.party_id; row.warehouse_id=data.warehouse_id; row.total=svc.order_total(data.items); row.items.clear()
+    for i in data.items: row.items.append(m.PurchaseOrderItem(product_id=i.product_id,quantity=i.quantity,unit_price=i.unit_price,tax_rate=i.tax_rate,line_total=svc.money(i.quantity*i.unit_price*(1+i.tax_rate/100))))
+    svc.audit(db,user,"purchase_order.update",row); db.commit(); return row
 @app.post("/api/v1/purchase-orders/{id}/approve")
 def approve_po(id:UUID,db:Session=Depends(get_db),user:m.User=Depends(allow(m.Role.PURCHASE))):
     row=db.scalar(select(m.PurchaseOrder).where(m.PurchaseOrder.id==id,m.PurchaseOrder.organization_id==user.organization_id).with_for_update())
     if not row or row.status!=m.DocStatus.DRAFT: raise HTTPException(409,"Purchase order cannot be approved")
     row.status=m.DocStatus.APPROVED; svc.audit(db,user,"purchase_order.approve",row); db.commit(); return row
+@app.post("/api/v1/purchase-orders/{id}/cancel")
+def cancel_po(id:UUID,db:Session=Depends(get_db),user:m.User=Depends(allow(m.Role.PURCHASE))):
+    row=db.scalar(select(m.PurchaseOrder).where(m.PurchaseOrder.id==id,m.PurchaseOrder.organization_id==user.organization_id).with_for_update())
+    if not row or row.status not in (m.DocStatus.DRAFT,m.DocStatus.APPROVED) or any(item.received_qty>0 for item in row.items): raise HTTPException(409,"Purchase order cannot be cancelled")
+    row.status=m.DocStatus.CANCELLED; svc.audit(db,user,"purchase_order.cancel",row); db.commit(); return row
 @app.post("/api/v1/goods-receipts",status_code=201)
 def create_grn(data:s.ReceiptIn,db:Session=Depends(get_db),user:m.User=Depends(allow(m.Role.INVENTORY,m.Role.PURCHASE))):
     po=db.get(m.PurchaseOrder,data.purchase_order_id)
@@ -91,6 +146,9 @@ def create_grn(data:s.ReceiptIn,db:Session=Depends(get_db),user:m.User=Depends(a
         if i.purchase_order_item_id not in source: raise HTTPException(422,"Invalid purchase order line")
         x=source[i.purchase_order_item_id]; row.items.append(m.GoodsReceiptItem(purchase_order_item_id=x.id,product_id=x.product_id,received_qty=i.accepted_qty+i.rejected_qty,accepted_qty=i.accepted_qty,rejected_qty=i.rejected_qty,unit_cost=x.unit_price))
     db.add(row); db.flush(); svc.audit(db,user,"grn.create",row); db.commit(); return row
+@app.get("/api/v1/goods-receipts")
+def goods_receipts(db:Session=Depends(get_db),user:m.User=Depends(current_user)):
+    return db.scalars(select(m.GoodsReceipt).where(m.GoodsReceipt.organization_id==user.organization_id).order_by(m.GoodsReceipt.id.desc())).all()
 @app.post("/api/v1/goods-receipts/{id}/approve")
 def approve_grn(id:UUID,db:Session=Depends(get_db),user:m.User=Depends(allow(m.Role.INVENTORY))):
     row=db.scalar(select(m.GoodsReceipt).where(m.GoodsReceipt.id==id,m.GoodsReceipt.organization_id==user.organization_id).with_for_update())
@@ -104,11 +162,25 @@ def create_so(data:s.OrderIn,db:Session=Depends(get_db),user:m.User=Depends(allo
     row=m.SalesOrder(organization_id=user.organization_id,number=svc.sequence(db,user.organization_id,"SO"),customer_id=data.party_id,warehouse_id=data.warehouse_id,created_by=user.id,total=svc.order_total(data.items))
     for i in data.items: row.items.append(m.SalesOrderItem(product_id=i.product_id,quantity=i.quantity,unit_price=i.unit_price,tax_rate=i.tax_rate,line_total=svc.money(i.quantity*i.unit_price*(1+i.tax_rate/100))))
     db.add(row); db.flush(); svc.audit(db,user,"sales_order.create",row); db.commit(); return row
+@app.put("/api/v1/sales-orders/{id}")
+def update_so(id:UUID,data:s.OrderIn,db:Session=Depends(get_db),user:m.User=Depends(allow(m.Role.SALES))):
+    row=db.scalar(select(m.SalesOrder).where(m.SalesOrder.id==id,m.SalesOrder.organization_id==user.organization_id).with_for_update())
+    if not row or row.status!=m.DocStatus.DRAFT: raise HTTPException(409,"Only draft sales orders can be edited")
+    row.customer_id=data.party_id; row.warehouse_id=data.warehouse_id; row.total=svc.order_total(data.items); row.items.clear()
+    for i in data.items: row.items.append(m.SalesOrderItem(product_id=i.product_id,quantity=i.quantity,unit_price=i.unit_price,tax_rate=i.tax_rate,line_total=svc.money(i.quantity*i.unit_price*(1+i.tax_rate/100))))
+    svc.audit(db,user,"sales_order.update",row); db.commit(); return row
 @app.post("/api/v1/sales-orders/{id}/confirm")
 def confirm_so(id:UUID,data:s.ConfirmIn,db:Session=Depends(get_db),user:m.User=Depends(allow(m.Role.SALES))):
     row=db.scalar(select(m.SalesOrder).where(m.SalesOrder.id==id,m.SalesOrder.organization_id==user.organization_id).with_for_update())
     if not row: raise HTTPException(404,"Sales order not found")
     try: svc.confirm_sales(db,user,row,data.override_reason); db.commit()
+    except: db.rollback(); raise
+    return row
+@app.post("/api/v1/sales-orders/{id}/cancel")
+def cancel_so(id:UUID,db:Session=Depends(get_db),user:m.User=Depends(allow(m.Role.SALES))):
+    row=db.scalar(select(m.SalesOrder).where(m.SalesOrder.id==id,m.SalesOrder.organization_id==user.organization_id).with_for_update())
+    if not row: raise HTTPException(404,"Sales order not found")
+    try: svc.cancel_sales_order(db,user,row); db.commit()
     except: db.rollback(); raise
     return row
 
@@ -162,11 +234,22 @@ def payment(data:s.PaymentIn,db:Session=Depends(get_db),user:m.User=Depends(allo
 @app.get("/api/v1/payments")
 def payments(db:Session=Depends(get_db),user:m.User=Depends(current_user)):
     return db.scalars(select(m.Payment).where(m.Payment.organization_id==user.organization_id).order_by(m.Payment.payment_date.desc(),m.Payment.id.desc())).all()
+@app.post("/api/v1/payments/{id}/allocations",status_code=201)
+def allocate_payment(id:UUID,data:s.PaymentAllocationsIn,db:Session=Depends(get_db),user:m.User=Depends(allow(m.Role.ACCOUNTANT))):
+    row=db.scalar(select(m.Payment).where(m.Payment.id==id,m.Payment.organization_id==user.organization_id).with_for_update())
+    if not row: raise HTTPException(404,"Payment not found")
+    svc.allocate_payment(db,user,row,data.allocations); db.commit(); return row
 
 @app.get("/api/v1/inventory/balances")
 def inventory(db:Session=Depends(get_db),user:m.User=Depends(current_user)):
     rows=db.execute(select(m.StockBalance,m.Product,m.Warehouse).join(m.Product,m.Product.id==m.StockBalance.product_id).join(m.Warehouse,m.Warehouse.id==m.StockBalance.warehouse_id).where(m.StockBalance.organization_id==user.organization_id).order_by(m.Product.name)).all()
     return [{"id":str(b.id),"sku":p.sku,"product":p.name,"warehouse":w.name,"physical":b.physical_qty,"reserved":b.reserved_qty,"available":b.physical_qty-b.reserved_qty-b.blocked_qty,"average_cost":b.average_cost,"value":svc.money(b.physical_qty*b.average_cost),"reorder_point":p.reorder_point} for b,p,w in rows]
+@app.get("/api/v1/inventory/movements")
+def stock_movements(product_id:UUID|None=None,warehouse_id:UUID|None=None,page_no:int=Query(1,alias="page",ge=1),size:int=Query(50,le=200),db:Session=Depends(get_db),user:m.User=Depends(current_user)):
+    stmt=select(m.StockMovement).where(m.StockMovement.organization_id==user.organization_id)
+    if product_id: stmt=stmt.where(m.StockMovement.product_id==product_id)
+    if warehouse_id: stmt=stmt.where(m.StockMovement.warehouse_id==warehouse_id)
+    return page(stmt.order_by(m.StockMovement.created_at.desc(),m.StockMovement.id.desc()),db,page_no,size)
 @app.get("/api/v1/reports/ageing")
 def ageing(kind:str=Query(pattern="^(sales|purchase)$"),db:Session=Depends(get_db),user:m.User=Depends(current_user)):
     today=__import__('datetime').date.today(); rows=db.execute(select(m.Invoice,m.Party).join(m.Party).where(m.Invoice.organization_id==user.organization_id,m.Invoice.kind==kind,m.Invoice.status==m.DocStatus.POSTED,m.Invoice.outstanding>0).order_by(m.Invoice.due_date)).all()

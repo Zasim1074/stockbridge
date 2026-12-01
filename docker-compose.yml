@@ -6,7 +6,7 @@ services:
       POSTGRES_USER: distribuerp
       POSTGRES_PASSWORD: distribuerp
     ports:
-      - "5432:5432"
+      - "5433:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -17,6 +17,7 @@ services:
 
   backend:
     build: ./backend
+    command: ["sh", "-c", "alembic upgrade head && python -m app.seed && uvicorn app.main:app --host 0.0.0.0 --port 8000"]
     environment:
       DATABASE_URL: postgresql+psycopg://distribuerp:distribuerp@db:5432/distribuerp
       JWT_SECRET: change-this-secret-in-production
