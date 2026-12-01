@@ -3,14 +3,13 @@ import re
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
+from urllib.parse import quote
 from uuid import UUID, uuid4
 from fastapi import APIRouter, Cookie, Depends, File, HTTPException, Query, Response, UploadFile
-from fastapi.responses import FileResponse
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 from app import models as m, schemas as s, services as svc
-from app.services import reporting
-from app.core.config import settings
+from app.services import reporting, storage
 from app.db.session import get_db
 from app.core.dependencies import allow, current_user
 from app.core.security import decode, hash_password, token, token_hash, verify_password
@@ -81,11 +80,8 @@ async def upload_document_attachment(
         raise HTTPException(413,"Attachment must be between 1 byte and 5 MB")
     if not expected[1](content):
         raise HTTPException(422,"File content does not match the declared format")
-    storage_key=f"{uuid4().hex}{extension}"
-    storage_root=Path(settings.storage_dir).expanduser().resolve()
-    storage_root.mkdir(parents=True,exist_ok=True)
-    target=storage_root/storage_key
-    target.write_bytes(content)
+    storage_key=f"{user.organization_id.hex}/{kind}/{id.hex}/{uuid4().hex}{extension}"
+    storage.store(storage_key,content,expected[0])
     row=m.DocumentAttachment(
         organization_id=user.organization_id,entity_type=kind,entity_id=id,
         original_name=filename,content_type=expected[0],storage_key=storage_key,
@@ -97,7 +93,7 @@ async def upload_document_attachment(
         db.commit()
     except Exception:
         db.rollback()
-        target.unlink(missing_ok=True)
+        storage.remove(storage_key)
         raise
     return row
 
@@ -111,11 +107,9 @@ def download_attachment(id:UUID,db:Session=Depends(get_db),user:m.User=Depends(c
     document=_attachment_entity(db,user,row.entity_type,row.entity_id)
     if user.role not in _attachment_roles(row.entity_type,document):
         raise HTTPException(403,"Permission denied")
-    storage_root=Path(settings.storage_dir).expanduser().resolve()
-    target=(storage_root/row.storage_key).resolve()
-    if target.parent!=storage_root or not target.is_file():
-        raise HTTPException(404,"Attachment file is missing")
-    return FileResponse(target,media_type=row.content_type,filename=row.original_name)
+    content=storage.load(row.storage_key)
+    filename=quote(row.original_name,safe="")
+    return Response(content=content,media_type=row.content_type,headers={"Content-Disposition":f"attachment; filename*=UTF-8''{filename}"})
 
 @router.get("/api/v1/documents/{kind}/{id}")
 def document_detail(kind:str,id:UUID,db:Session=Depends(get_db),user:m.User=Depends(current_user)):

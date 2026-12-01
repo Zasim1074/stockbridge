@@ -49,7 +49,7 @@ Transaction detail views and browser print-to-PDF layouts are available for the 
 
 ### Not implemented yet
 
-- A production object-storage adapter; the current configurable adapter is local filesystem storage and requires persistent private storage in production.
+- Production file storage uses a private Supabase Storage bucket; local filesystem storage remains available for development.
 - Multi-line bulk entry in stock-operation screens; current screens create one product line per transfer, adjustment, or count.
 - General damaged/quarantined-stock workflows outside return inspections and adjustments.
 - Arbitrary invoice/journal reversals and supplier-credit refunds. Sales returns use credit notes; purchase returns use debit notes.
@@ -317,12 +317,12 @@ Before any production deployment:
 - Add production-grade migration, rollback, and deployment procedures.
 - Complete the missing features and add integration/security/concurrency tests.
 
-Railway and Vercel deployment configuration is included. The attachment adapter still uses local filesystem storage, so Railway needs a persistent volume; Supabase Storage is not integrated. Production notifications are also not implemented. CSV export exists for supported financial reports but does not cover every report or document.
+Railway and Vercel deployment configuration is included. Production attachments use a private Supabase Storage bucket through the backend; the service-role key must never be exposed to the frontend. Production notifications are not implemented. CSV export exists for supported financial reports but does not cover every report or document.
 
 ### Production topology
 
-- **Supabase:** Create a PostgreSQL project and copy its session-pooler connection string (port 5432). Railway commonly requires the IPv4-compatible pooler. Change the scheme to `postgresql+psycopg://` before assigning it to `DATABASE_URL`; percent-encode reserved characters in the password.
-- **Railway:** Create a service from this repository with `backend` as its Root Directory. The included Dockerfile runs Alembic before starting FastAPI and the Railway config checks `/health`. Configure `DATABASE_URL`, a unique 32+ character `JWT_SECRET`, `JWT_ALGORITHM=HS256`, `RECAPTCHA_SECRET`, `ACCESS_TOKEN_MINUTES=30`, `CORS_ORIGINS` with the final Vercel origin, `ENVIRONMENT=production`, `LOG_LEVEL=INFO`, and `STORAGE_DIR=/data/storage`. Attach a Railway volume at `/data` if document attachments must persist.
+- **Supabase:** Create a PostgreSQL project and copy its session-pooler connection string (port 5432). Railway commonly requires the IPv4-compatible pooler. Change the scheme to `postgresql+psycopg://` before assigning it to `DATABASE_URL`; percent-encode reserved characters in the password. Create a private Storage bucket named `stockbridge-documents` with a 5 MB file limit and PDF, PNG, and JPEG MIME types.
+- **Railway:** Create a service from this repository with `backend` as its Root Directory. The included Dockerfile runs Alembic before starting FastAPI and the Railway config checks `/health`. Configure `DATABASE_URL`, a unique 32+ character `JWT_SECRET`, `JWT_ALGORITHM=HS256`, `RECAPTCHA_SECRET`, `ACCESS_TOKEN_MINUTES=30`, `CORS_ORIGINS` with the final Vercel origin, `ENVIRONMENT=production`, `LOG_LEVEL=INFO`, `STORAGE_BACKEND=supabase`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `SUPABASE_STORAGE_BUCKET=stockbridge-documents`.
 - **Vercel:** Import the same repository with `frontend` as its Root Directory. Configure `VITE_API_URL` with the public Railway URL, `VITE_PUBLIC_URL` with the final Vercel origin, and `VITE_RECAPTCHA_SITE_KEY`. The included Vercel config preserves client-side routes on direct navigation.
 
 Deploy Railway first, then Vercel, update Railway `CORS_ORIGINS` to the final Vercel URL, and redeploy both services. Verify `/health`, login, a protected API request, and one migration-backed workflow before sharing the application.

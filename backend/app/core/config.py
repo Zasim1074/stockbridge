@@ -14,6 +14,10 @@ class Settings(BaseSettings):
     environment: str = "development"
     log_level: str = "INFO"
     storage_dir: str = "./storage"
+    storage_backend: str = "local"
+    supabase_url: str = ""
+    supabase_service_role_key: str = ""
+    supabase_storage_bucket: str = "stockbridge-documents"
 
     @model_validator(mode="after")
     def validate_production_secrets(self):
@@ -22,6 +26,10 @@ class Settings(BaseSettings):
                 raise ValueError("JWT_SECRET must be a production secret of at least 32 characters")
             if not self.recaptcha_secret:
                 raise ValueError("RECAPTCHA_SECRET is required in production")
+            if self.storage_backend != "supabase":
+                raise ValueError("STORAGE_BACKEND must be supabase in production")
+            if not self.supabase_url or not self.supabase_service_role_key:
+                raise ValueError("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required in production")
         return self
 
 settings = Settings()
