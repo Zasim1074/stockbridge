@@ -14,7 +14,7 @@ export function resolveApiConfiguration(
   const value = configuredUrl?.trim();
   if (!value) {
     return isProduction
-      ? { baseUrl: "", error: "Backend API is not configured. Set VITE_API_URL in the production frontend environment." }
+      ? { baseUrl: PRODUCTION_API_URL, error: "" }
       : { baseUrl: developmentApiUrl, error: "" };
   }
 

@@ -11,9 +11,14 @@ describe("production API configuration", () => {
     });
   });
 
-  it("does not fall back to localhost when production configuration is missing or invalid", () => {
-    expect(resolveApiConfiguration(undefined, true).baseUrl).toBe("");
-    expect(resolveApiConfiguration(undefined, true).error).toContain("VITE_API_URL");
+  it("uses the canonical Railway endpoint when production configuration is missing", () => {
+    expect(resolveApiConfiguration(undefined, true)).toEqual({
+      baseUrl: PRODUCTION_API_URL,
+      error: "",
+    });
+  });
+
+  it("rejects local or mismatched production URLs", () => {
     expect(resolveApiConfiguration("http://localhost:8000", true).baseUrl).toBe("");
     expect(resolveApiConfiguration("http://localhost:8000", true).error).toContain(PRODUCTION_API_URL);
   });

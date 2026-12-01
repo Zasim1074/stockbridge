@@ -36,7 +36,7 @@ def test_recaptcha_failure_reports_google_error_codes_without_tokens(monkeypatch
         "error-codes": ["invalid-input-secret"],
     }
     monkeypatch.setattr(recaptcha.httpx, "post", Mock(return_value=response))
-    monkeypatch.setattr(settings, "environment", "development")
+    monkeypatch.setattr(settings, "environment", "production")
     response_token = "do-not-log-this-token"
 
     with pytest.raises(HTTPException) as error:

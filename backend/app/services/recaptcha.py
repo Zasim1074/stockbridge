@@ -28,6 +28,6 @@ def verify_recaptcha(response_token: str) -> None:
         error_codes = [code for code in error_codes if isinstance(code, str)] if isinstance(error_codes, list) else []
         logger.warning("Google reCAPTCHA verification rejected: %s", ", ".join(error_codes) or "unspecified")
         detail = "reCAPTCHA verification failed"
-        if settings.environment != "production" and error_codes:
+        if error_codes:
             detail = f"{detail}: {', '.join(error_codes)}"
         raise HTTPException(422, detail)
