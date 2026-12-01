@@ -2,7 +2,7 @@ import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { LayoutDashboard, Package, Users, ShoppingCart, Warehouse, ReceiptText, CreditCard, Truck, Menu, Building2, ClipboardList, BarChart3, Shield, ScrollText, RotateCcw, Boxes, Wallet, CheckCheck, Bell, LifeBuoy, ChevronUp } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, clearAccessToken, refreshAccessToken } from "./services/apiClient";
+import { api, clearAccessToken, refreshAccessToken, sessionErrorMessage } from "./services/apiClient";
 import Login from "./pages/Login";
 import { queryKeys } from "./config/queryKeys";
 import StockBridgeLogo from "./components/StockBridgeLogo";
@@ -146,13 +146,22 @@ export default function App() {
   const [authNotice, setAuthNotice] = useState("");
   useEffect(() => {
     let active = true;
-    const onExpired = () => {
-      if (active) setAuthenticated(false);
+    const onExpired = (event: Event) => {
+      if (active) {
+        setAuthenticated(false);
+        setAuthNotice(event instanceof CustomEvent ? event.detail || "Your session expired. Please sign in again." : "Your session expired. Please sign in again.");
+      }
     };
     window.addEventListener("session-expired", onExpired);
     refreshAccessToken()
       .then(() => { if (active) setAuthenticated(true); })
-      .catch(() => { if (active) setAuthenticated(false); })
+      .catch((error: unknown) => {
+        if (active) {
+          clearAccessToken();
+          setAuthenticated(false);
+          setAuthNotice(sessionErrorMessage(error));
+        }
+      })
       .finally(() => { if (active) setCheckingSession(false); });
     return () => {
       active = false;

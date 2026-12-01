@@ -1,23 +1,130 @@
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowRight, Boxes, PackageCheck, TrendingUp } from "lucide-react";
 import { api, apiErrorMessage, setAccessToken } from "../services/apiClient";
 import "../styles/Auth.css";
 import StockBridgeLogo from "../components/StockBridgeLogo";
 
+const recaptchaScriptId = "stockbridge-recaptcha-api";
+const renderedWidgets = new WeakMap<HTMLElement, number>();
+
+function loadRecaptchaApi(): Promise<void> {
+  if (window.grecaptcha?.ready) return Promise.resolve();
+
+  let script = document.getElementById(recaptchaScriptId) as HTMLScriptElement | null;
+  if (script?.dataset.loaded === "true") {
+    return Promise.reject(new Error("Google reCAPTCHA did not initialize."));
+  }
+  if (!script) {
+    script = document.createElement("script");
+    script.id = recaptchaScriptId;
+    script.src = "https://www.google.com/recaptcha/api.js?render=explicit";
+    script.async = true;
+    script.defer = true;
+  }
+  const captchaScript = script;
+
+  return new Promise((resolve, reject) => {
+    const cleanup = () => {
+      captchaScript.removeEventListener("load", onLoad);
+      captchaScript.removeEventListener("error", onError);
+      window.clearTimeout(timeout);
+    };
+    const onLoad = () => {
+      cleanup();
+      captchaScript.dataset.loaded = "true";
+      if (window.grecaptcha?.ready) resolve();
+      else reject(new Error("Google reCAPTCHA did not initialize."));
+    };
+    const onError = () => {
+      cleanup();
+      captchaScript.remove();
+      reject(new Error("Google reCAPTCHA could not be loaded."));
+    };
+    const timeout = window.setTimeout(() => {
+      cleanup();
+      reject(new Error("Google reCAPTCHA request timed out."));
+    }, 10000);
+
+    captchaScript.addEventListener("load", onLoad, { once: true });
+    captchaScript.addEventListener("error", onError, { once: true });
+    if (!captchaScript.isConnected) document.head.appendChild(captchaScript);
+  });
+}
+
 export default function Login({ onAuthenticated, notice = "" }: { onAuthenticated: () => void; notice?: string }) {
   const navigate = useNavigate();
+  const captchaContainer = useRef<HTMLDivElement>(null);
+  const captchaWidgetId = useRef<number | null>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [captchaStatus, setCaptchaStatus] = useState("");
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    const siteKey = import.meta.env.VITE_RECAPTCHA_SITE_KEY?.trim();
+    if (!siteKey || /replace-with|configure-in-vercel/i.test(siteKey)) {
+      setCaptchaStatus("Google reCAPTCHA is not configured for this environment.");
+      return;
+    }
+
+    let active = true;
+    let readyTimeout: number | undefined;
+    loadRecaptchaApi()
+      .then(() => {
+        const recaptcha = window.grecaptcha;
+        if (!recaptcha) throw new Error("Google reCAPTCHA did not initialize.");
+        readyTimeout = window.setTimeout(() => {
+          if (active && captchaWidgetId.current === null) {
+            setCaptchaStatus("Google reCAPTCHA did not finish loading. Check your connection or privacy settings, then reload.");
+          }
+        }, 10000);
+        recaptcha.ready(() => {
+          if (readyTimeout !== undefined) window.clearTimeout(readyTimeout);
+          readyTimeout = undefined;
+          const container = captchaContainer.current;
+          if (!active || !container) return;
+          if (!recaptcha.render) {
+            setCaptchaStatus("Google reCAPTCHA did not finish loading. Reload and try again.");
+            return;
+          }
+          try {
+            const existingWidget = renderedWidgets.get(container);
+            const widgetId = existingWidget ?? recaptcha.render(container, {
+              sitekey: siteKey,
+              callback: () => {
+                setCaptchaStatus("");
+                setError("");
+              },
+              "expired-callback": () => setError("reCAPTCHA expired. Complete the challenge again."),
+              "error-callback": () => setCaptchaStatus("Google reCAPTCHA could not verify this browser. Reload and try again."),
+            });
+            renderedWidgets.set(container, widgetId);
+            captchaWidgetId.current = widgetId;
+            setCaptchaStatus("");
+          } catch {
+            setCaptchaStatus("Google reCAPTCHA could not be displayed. Reload and try again.");
+          }
+        });
+      })
+      .catch(() => {
+        if (readyTimeout !== undefined) window.clearTimeout(readyTimeout);
+        if (active) setCaptchaStatus("Google reCAPTCHA could not load. Check your connection or privacy settings, then reload.");
+      });
+
+    return () => {
+      active = false;
+      if (readyTimeout !== undefined) window.clearTimeout(readyTimeout);
+    };
+  }, []);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     setError("");
-    const captchaToken = window.grecaptcha?.getResponse() ?? "";
+    const captchaToken = window.grecaptcha?.getResponse(captchaWidgetId.current ?? undefined) ?? "";
     if (!captchaToken) {
-      setError("Complete the reCAPTCHA challenge to continue.");
+      setError(captchaStatus || "Complete the reCAPTCHA challenge to continue.");
       return;
     }
     setLoading(true);
@@ -27,7 +134,7 @@ export default function Login({ onAuthenticated, notice = "" }: { onAuthenticate
       onAuthenticated();
       navigate("/", { replace: true });
     } catch (requestError) {
-      window.grecaptcha?.reset();
+      window.grecaptcha?.reset(captchaWidgetId.current ?? undefined);
       setError(apiErrorMessage(requestError, "Invalid email or password"));
     } finally {
       setLoading(false);
@@ -48,7 +155,8 @@ export default function Login({ onAuthenticated, notice = "" }: { onAuthenticate
             {notice && <div className="form-error" role="alert">{notice}</div>}
             <label>Email address<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required /></label>
             <label>Password<input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required /></label>
-            <div className="captcha-wrap"><div className="g-recaptcha" data-sitekey={import.meta.env.VITE_RECAPTCHA_SITE_KEY} /></div>
+            <div className="captcha-wrap" ref={captchaContainer} />
+            {captchaStatus && <div className="form-error" role="alert">{captchaStatus}</div>}
             {error && <div className="form-error" role="alert">{error}</div>}
             <button className="primary auth-submit" disabled={loading}>
               {loading ? "Signing in..." : <>Sign in <ArrowRight size={17} /></>}

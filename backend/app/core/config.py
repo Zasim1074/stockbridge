@@ -1,4 +1,5 @@
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -14,7 +15,7 @@ def normalize_database_url(database_url: str) -> str:
     return url.render_as_string(hide_password=False)
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=Path(__file__).resolve().parents[2] / ".env", extra="ignore")
+    model_config = SettingsConfigDict(env_file=Path(__file__).resolve().parents[3] / ".env", extra="ignore")
     database_url: str = "postgresql+psycopg://jaseemquraishi@localhost:5432/stock_bridge_db"
     jwt_secret: str = "development-only-change-me"
     jwt_algorithm: str = "HS256"
@@ -45,6 +46,22 @@ class Settings(BaseSettings):
                 raise ValueError("STORAGE_BACKEND must be supabase in production")
             if not self.supabase_url or not self.supabase_service_role_key:
                 raise ValueError("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required in production")
+            database_host = (make_url(self.database_url).host or "").lower()
+            if not database_host or database_host in {"localhost", "127.0.0.1", "::1", "db"} or database_host.endswith(".localhost"):
+                raise ValueError("DATABASE_URL must point to a production PostgreSQL host")
+            origins = [origin.strip().rstrip("/").lower() for origin in self.cors_origins.split(",") if origin.strip()]
+            if not origins or any(
+                parsed.scheme != "https"
+                or not parsed.hostname
+                or "*" in parsed.hostname
+                or parsed.path not in ("", "/")
+                or parsed.query
+                or parsed.fragment
+                or parsed.username
+                or parsed.password
+                for parsed in (urlsplit(origin) for origin in origins)
+            ):
+                raise ValueError("CORS_ORIGINS must contain exact HTTPS frontend origins in production")
         return self
 
 settings = Settings()

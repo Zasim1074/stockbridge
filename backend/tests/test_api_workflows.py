@@ -19,6 +19,9 @@ def login_owner(client):
         json={"email": "owner@stockbridge.test", "password": "Owner@123", "captcha_token": "test-token"},
     )
     assert response.status_code == 200
+    assert "refresh_token" not in response.json()
+    assert "httponly" in response.headers["set-cookie"].lower()
+    assert "path=/api/v1/auth" in response.headers["set-cookie"].lower()
     return {"Authorization": f"Bearer {response.json()['access_token']}"}
 
 
@@ -135,9 +138,13 @@ def test_login_refresh_logout_and_protected_access(api_client, demo_data):
     refreshed = api_client.post("/api/v1/auth/refresh")
     assert refreshed.status_code == 200
     assert refreshed.json()["access_token"]
+    assert set(refreshed.json()) == {"access_token"}
+    assert "refresh_token=" in refreshed.headers["set-cookie"]
+    assert "httponly" in refreshed.headers["set-cookie"].lower()
 
     logged_out = api_client.post("/api/v1/auth/logout")
     assert logged_out.status_code == 204
+    assert "max-age=0" in logged_out.headers["set-cookie"].lower()
     assert api_client.post("/api/v1/auth/refresh").status_code == 401
     assert api_client.get("/api/v1/auth/me", headers=headers).status_code == 200
 

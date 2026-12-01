@@ -1,10 +1,106 @@
-# StockBridge
+<p align="center">
+  <img src="frontend/public/stockbridge-logo.svg" alt="StockBridge" width="72">
+</p>
 
-StockBridge is a distributor trading management application for tracking supplier purchases, customer sales, inventory, deliveries, payments, and basic receivables/payables. The distributor is the primary user.
+<h1 align="center">STOCKBRIDGE</h1>
+<p align="center"><strong>Distributor operations, from purchase order to cash collected.</strong></p>
+<p align="center">One workflow. Shared inventory. Traceable finance.</p>
+<p align="center">
+  <a href="#slide-01">THE FLOW</a> &nbsp;|&nbsp;
+  <a href="#slide-02">THE CONTROLS</a> &nbsp;|&nbsp;
+  <a href="#slide-03">THE PLATFORM</a> &nbsp;|&nbsp;
+  <a href="#slide-04">RUN LOCALLY</a> &nbsp;|&nbsp;
+  <a href="#full-technical-reference">TECHNICAL GUIDE</a>
+</p>
 
-> **Project status:** working development MVP. Core purchasing, receiving, sales, delivery, invoice, payment, initial accounting-reporting, and basic user-administration workflows are available. This is not a complete ERP or production-hardened deployment.
+> **WORKING MVP** — Core distributor workflows are implemented. StockBridge is not a complete ERP or production-hardened deployment.
 
-## Current functionality
+---
+
+<a id="slide-01"></a>
+## 01 / One connected trade loop
+
+From supplier order to customer payment, each handoff updates the same operational record.
+
+```mermaid
+flowchart LR
+    PO[Purchase order] --> GR[Goods receipt]
+    GR --> STOCK[Available stock]
+    STOCK --> SO[Sales order]
+    SO --> PICK[Pick and pack]
+    PICK --> DELIVERY[Delivery]
+    SO --> INVOICE[Customer invoice]
+    DELIVERY --> COLLECTION[Collection]
+    INVOICE --> PAYMENT[Payment allocation]
+    COLLECTION --> PAYMENT
+    PAYMENT --> LEDGER[Balanced ledger]
+```
+
+**The result:** fewer disconnected spreadsheets and a clearer trail from goods movement to money movement.
+
+---
+
+<a id="slide-02"></a>
+## 02 / Controls are part of the workflow
+
+| GOODS | MONEY | ACCOUNTABILITY |
+| --- | --- | --- |
+| Reservations, receiving, dispatch, transfers, counts | Invoices, advances, allocations, returns, expenses | Approvals, audit history, role checks |
+| Physical and available stock stay distinct | Posted records create balanced journals | Separation-of-duty checks protect approvals |
+
+Returns are inspected before approval. Delivery collections are reconciled. Posting a transaction updates its connected balances and journals together.
+
+---
+
+<a id="slide-03"></a>
+## 03 / One platform, clear boundaries
+
+```mermaid
+flowchart LR
+    WEB["React + Vite<br/>TypeScript / CSS"] --> API["FastAPI<br/>REST / JWT"]
+    API --> DB[("PostgreSQL<br/>SQLAlchemy / Alembic")]
+    API --> FILES["Protected attachments<br/>Supabase in production"]
+```
+
+**Frontend** for distributor operations &nbsp; / &nbsp; **API** for business rules &nbsp; / &nbsp; **PostgreSQL** for transactional records
+
+---
+
+<a id="slide-04"></a>
+## 04 / Run the local demo
+
+```bash
+cp .env.example .env
+cd backend
+docker compose up --build
+```
+
+| API health | API docs | Web app |
+| --- | --- | --- |
+| [localhost:8000/health](http://localhost:8000/health) | [localhost:8000/api/docs](http://localhost:8000/api/docs) | Start with `cd frontend && npm install && npm run dev` |
+
+Development demo accounts are documented in the technical guide below. **Never use demo credentials in production.**
+
+---
+
+<a id="slide-05"></a>
+## 05 / Built now. Still evolving.
+
+**Working today:** purchasing and receiving, sales and delivery, inventory operations, invoices and payments, returns, expenses, approvals, audit history, and journal-backed reports.
+
+**Still on the roadmap:** organization onboarding and settings, password reset, configurable permissions, customer portal, notifications, advanced tax coverage, and broader integration testing.
+
+> An honest MVP: documented workflows are implemented, but not every end-to-end business scenario has been exhaustively verified.
+
+---
+
+<a id="full-technical-reference"></a>
+<details>
+<summary><strong>Open the full technical reference</strong> - features, setup, API, testing, and deployment</summary>
+
+<br>
+
+## Product and engineering reference
 
 ### Frontend
 
@@ -101,14 +197,15 @@ These are implemented backend workflows, not a claim that every end-to-end busin
 
 Prerequisite: Docker with the Compose plugin.
 
-From the backend directory:
+From the repository root, copy the shared local configuration once, then start Compose:
 
 ```bash
+cp .env.example .env
 cd backend
 docker compose up --build
 ```
 
-Compose starts PostgreSQL, applies the Alembic migrations, seeds demo data, and starts the API.
+Set matching local Google reCAPTCHA v2 site and secret keys in `.env`, and allow `localhost` in the Google key settings. Compose starts PostgreSQL, applies the Alembic migrations, seeds demo data, and starts the API.
 
 - API health endpoint: <http://localhost:8000/health>
 - Interactive API documentation: <http://localhost:8000/api/docs>
@@ -184,33 +281,40 @@ npm install
 npm run dev
 ```
 
-The Vite development server listens on <http://localhost:5173>. Set `VITE_API_URL` to the separately deployed backend URL when it is hosted somewhere other than `http://localhost:8000`.
+The Vite development server listens on <http://localhost:5173>. The shared root `.env` points it at the local API at `http://localhost:8000`; the API uses the local PostgreSQL database. Do not set local development to the live Railway API.
 
 ## Configuration
 
-Backend settings are read from environment variables and `backend/.env`. Start with:
+Use one root `.env` for local development and one root `.env.example` as its template:
 
 ```bash
-cd backend
 cp .env.example .env
 ```
 
-| Variable | Purpose | Development default |
+FastAPI reads the root file, Docker Compose passes it to the backend container, and Vite loads its `VITE_` variables from the same file. `.env` is ignored by Git. Do not create per-app `.env`, `.env.production`, or other environment files. Production values belong in Railway and Vercel environment settings.
+
+| Variable | Purpose | Local value |
 | --- | --- | --- |
 | `DATABASE_URL` | SQLAlchemy PostgreSQL connection URL | `postgresql+psycopg://jaseemquraishi@localhost:5432/stock_bridge_db` |
 | `JWT_ALGORITHM` | JWT signing algorithm | `HS256` |
 | `JWT_SECRET` | Signs access and refresh tokens | `development-only-change-me` |
-| `RECAPTCHA_SECRET` | Server-side Google reCAPTCHA verification secret | No default |
+| `RECAPTCHA_SECRET` | Server-side Google reCAPTCHA verification secret | Configure local test secret |
 | `ACCESS_TOKEN_MINUTES` | Access-token lifetime | `30` |
 | `CORS_ORIGINS` | Comma-separated allowed browser origins | `http://localhost:5173` |
 | `ENVIRONMENT` | Controls production cookie security | `development` |
 | `LOG_LEVEL` | Python logging level | `INFO` |
 | `VITE_API_URL` | Frontend API base URL | `http://localhost:8000` |
-| `VITE_RECAPTCHA_SITE_KEY` | Public Google reCAPTCHA site key | No default |
+| `VITE_PUBLIC_URL` | Public frontend URL for metadata | `http://localhost:5173` |
+| `VITE_RECAPTCHA_SITE_KEY` | Public Google reCAPTCHA v2 site key | Configure local site key |
+| `STORAGE_BACKEND` | Local attachment storage adapter | `local` |
 
 Set a strong, unique `JWT_SECRET`, production CORS origins, database credentials, `RECAPTCHA_SECRET`, and `ENVIRONMENT=production` when deploying. The reCAPTCHA secret must never use a `VITE_` prefix or be stored in the frontend because Vite exposes those values to browsers.
 
 The backend uses Psycopg 3 (`psycopg[binary]`). `DATABASE_URL` may use the standard `postgresql://` or legacy `postgres://` scheme; backend settings normalize either to `postgresql+psycopg://` before SQLAlchemy and Alembic use it. Explicit driver URLs other than `postgresql+psycopg://`, including `postgresql+psycopg2://`, are rejected. Alembic escapes percent-encoded credentials when placing the URL in its config.
+
+Production uses Vercel and Railway environment variables, not another checked-in env file. Set Vercel `VITE_API_URL=https://stockbridge-production-7ed3cc51.up.railway.app`, `VITE_PUBLIC_URL` to the deployed HTTPS frontend origin, and `VITE_RECAPTCHA_SITE_KEY` to the public site key registered for that domain. Set Railway `RECAPTCHA_SECRET` to the matching secret for that Google reCAPTCHA site and allow the deployed domain in its key settings. The login page explicitly renders the reCAPTCHA widget after Google's script is ready and displays a diagnostic when the key is missing or Google's script cannot load. The frontend rejects missing, localhost, or mismatched production API URLs instead of falling back to localhost.
+
+Configure backend `CORS_ORIGINS` with the exact deployed HTTPS frontend origin. Production startup rejects local PostgreSQL hosts. Cross-site production refresh cookies use `SameSite=None; Secure; HttpOnly` at `/api/v1/auth`; login, refresh, and logout also validate the request `Origin` against that allowlist.
 
 ## Database and migrations
 
@@ -309,7 +413,7 @@ Integration tests require a reachable PostgreSQL server. The test suite does not
 
 ## Deployment and known limitations
 
-The backend and frontend are deployed independently: use `backend/` as the backend service root and `frontend/` as the Vite frontend service root. Set backend `CORS_ORIGINS` to the deployed frontend origin and frontend `VITE_API_URL` to the deployed backend URL. Backend Docker Compose is intended only for local development/demo use. No live Railway or Vercel deployment has been completed; there is no verified public application URL. The deployment CLIs and token environment variables were unavailable during the December 1, 2026 deployment attempt. Docker and local PostgreSQL were also unavailable. A direct local database probe was denied by the command sandbox, so the PostgreSQL integration scenarios and seeded demo totals remain unverified.
+The backend and frontend are deployed independently: use `backend/` as the backend service root and `frontend/` as the Vite frontend service root. Set backend `CORS_ORIGINS` to the deployed frontend origin and frontend `VITE_API_URL` to the deployed backend URL. Backend Docker Compose is intended only for local development/demo use. The Railway `/health` endpoint currently returns 200, confirming application liveness only; the database connection, deployed Vercel URL/configuration, and live login/session workflow are not verified. The deployment CLIs and token environment variables were unavailable during the December 1, 2026 deployment attempt. Docker and local PostgreSQL were also unavailable. A direct local database probe was denied by the command sandbox, so the PostgreSQL integration scenarios and seeded demo totals remain unverified.
 
 Before any production deployment:
 
@@ -324,7 +428,9 @@ Railway and Vercel deployment configuration is included. Production attachments 
 ### Production topology
 
 - **Supabase:** Create a PostgreSQL project and copy its session-pooler connection string (port 5432). Railway commonly requires the IPv4-compatible pooler. Assign its `postgresql://` connection string to `DATABASE_URL`; the backend normalizes it to Psycopg 3. Percent-encode reserved characters in the password. Create a private Storage bucket named `stockbridge-documents` with a 5 MB file limit and PDF, PNG, and JPEG MIME types.
-- **Railway:** Create a service from this repository with `backend` as its Root Directory. The Railway pre-deploy command applies Alembic migrations before starting FastAPI, and Railway checks `/health`. Configure `DATABASE_URL`, a unique 32+ character `JWT_SECRET`, `JWT_ALGORITHM=HS256`, `RECAPTCHA_SECRET`, `ACCESS_TOKEN_MINUTES=30`, `CORS_ORIGINS` with the final Vercel origin, `ENVIRONMENT=production`, `LOG_LEVEL=INFO`, `STORAGE_BACKEND=supabase`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `SUPABASE_STORAGE_BUCKET=stockbridge-documents`.
-- **Vercel:** Import the same repository with `frontend` as its Root Directory. Configure `VITE_API_URL` with the public Railway URL, `VITE_PUBLIC_URL` with the final Vercel origin, and `VITE_RECAPTCHA_SITE_KEY`. The included Vercel config preserves client-side routes on direct navigation.
+- **Railway:** Create a service from this repository with `backend` as its Root Directory. The Railway pre-deploy command applies Alembic migrations before starting FastAPI, and Railway checks `/health`. Configure `DATABASE_URL`, a unique 32+ character `JWT_SECRET`, `JWT_ALGORITHM=HS256`, `RECAPTCHA_SECRET`, `ACCESS_TOKEN_MINUTES=30`, `CORS_ORIGINS` with the exact HTTPS Vercel origin, `ENVIRONMENT=production`, `LOG_LEVEL=INFO`, `STORAGE_BACKEND=supabase`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `SUPABASE_STORAGE_BUCKET=stockbridge-documents`.
+- **Vercel:** Import the same repository with `frontend` as its Root Directory. Configure production `VITE_API_URL=https://stockbridge-production-7ed3cc51.up.railway.app`, `VITE_PUBLIC_URL` with the final Vercel origin, and `VITE_RECAPTCHA_SITE_KEY` with the public key for that domain. Production builds reject a missing or mismatched backend URL, and the included Vercel config preserves client-side routes on direct navigation.
 
 Deploy Railway first, then Vercel, update Railway `CORS_ORIGINS` to the final Vercel URL, and redeploy both services. Verify `/health`, login, a protected API request, and one migration-backed workflow before sharing the application.
+
+</details>

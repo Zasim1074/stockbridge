@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App from "../App";
-import { api, clearAccessToken, refreshAccessToken, setAccessToken } from "../services/apiClient";
+import { api, clearAccessToken, refreshAccessToken, sessionErrorMessage, setAccessToken } from "../services/apiClient";
 import { renderApp } from "../test/render";
 
 vi.mock("../services/apiClient", () => ({
@@ -10,6 +10,7 @@ vi.mock("../services/apiClient", () => ({
   apiErrorMessage: (_error: unknown, fallback: string) => fallback,
   clearAccessToken: vi.fn(),
   refreshAccessToken: vi.fn(),
+  sessionErrorMessage: vi.fn(() => ""),
   setAccessToken: vi.fn(),
 }));
 
@@ -28,9 +29,10 @@ describe("application access and navigation", () => {
     vi.mocked(refreshAccessToken).mockRejectedValue(new Error("no refresh session"));
     renderApp(<App />, ["/inventory"]);
     expect(await screen.findByRole("heading", { name: "Welcome back" })).toBeInTheDocument();
+    expect(screen.queryByText("Checking your session...")).not.toBeInTheDocument();
   });
 
-  it("opens the dashboard for an authenticated user", async () => {
+  it("restores an authenticated session after the page loads", async () => {
     vi.mocked(refreshAccessToken).mockResolvedValue("access-token");
     vi.mocked(api.get).mockImplementation(async (url) => ({
       data: url === "/api/v1/auth/me" ? { role: "owner", full_name: "Demo Owner", email: "owner@stockbridge.test" } : dashboard,
@@ -39,8 +41,34 @@ describe("application access and navigation", () => {
     renderApp(<App />);
 
     expect(await screen.findByRole("heading", { name: "Dashboard" })).toBeInTheDocument();
+    expect(refreshAccessToken).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("heading", { name: "Business at a glance" })).toBeInTheDocument();
     expect(screen.getByText("₹1,200")).toBeInTheDocument();
+  });
+
+  it("shows sign-in and a connection notice when session refresh cannot reach the backend", async () => {
+    vi.mocked(refreshAccessToken).mockRejectedValue(new Error("network unavailable"));
+    vi.mocked(sessionErrorMessage).mockReturnValue("Unable to reach the backend. Check your connection, API URL, and server CORS settings.");
+
+    renderApp(<App />);
+
+    expect(await screen.findByRole("heading", { name: "Welcome back" })).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Unable to reach the backend");
+    expect(screen.queryByText("Checking your session...")).not.toBeInTheDocument();
+  });
+
+  it("returns an expired session to sign-in", async () => {
+    vi.mocked(refreshAccessToken).mockResolvedValue("access-token");
+    vi.mocked(api.get).mockImplementation(async (url) => ({
+      data: url === "/api/v1/auth/me" ? { role: "owner", full_name: "Demo Owner", email: "owner@stockbridge.test" } : dashboard,
+    } as never));
+
+    renderApp(<App />);
+    await screen.findByRole("heading", { name: "Dashboard" });
+    window.dispatchEvent(new CustomEvent("session-expired", { detail: "Your session expired. Please sign in again." }));
+
+    expect(await screen.findByRole("heading", { name: "Welcome back" })).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Your session expired");
   });
 
   it("redirects non-owners away from owner-only administration routes", async () => {

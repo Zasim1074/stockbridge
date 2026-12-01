@@ -18,17 +18,57 @@ from app.services.recaptcha import verify_recaptcha
 
 router = APIRouter()
 
+def _assert_trusted_auth_origin(request: Request) -> None:
+    origin = request.headers.get("origin")
+    allowed_origins = {
+        configured.strip().rstrip("/").lower()
+        for configured in settings.cors_origins.split(",")
+        if configured.strip()
+    }
+    if origin is not None and origin.rstrip("/").lower() in allowed_origins:
+        return
+    if origin is None and settings.environment != "production":
+        return
+    raise HTTPException(403, "Request origin is not allowed")
+
+
+def _set_refresh_cookie(response: Response, refresh_token: str) -> None:
+    production = settings.environment == "production"
+    response.set_cookie(
+        "refresh_token",
+        refresh_token,
+        httponly=True,
+        secure=production,
+        samesite="none" if production else "lax",
+        max_age=604800,
+        path="/api/v1/auth",
+    )
+
+
+def _delete_refresh_cookie(response: Response) -> None:
+    production = settings.environment == "production"
+    response.delete_cookie(
+        "refresh_token",
+        httponly=True,
+        secure=production,
+        samesite="none" if production else "lax",
+        path="/api/v1/auth",
+    )
+
+
 @router.post("/api/v1/auth/login")
 def login(data:s.Login,response:Response,request:Request,db:Session=Depends(get_db)):
+    _assert_trusted_auth_origin(request)
     verify_recaptcha(data.captcha_token,request.client.host if request.client else None)
     user=db.scalar(select(m.User).where(m.User.email==data.email.lower()))
     if not user or not verify_password(user.password_hash,data.password) or not user.is_active: raise HTTPException(401,"Invalid credentials")
     access=token(user); refresh=token(user,"refresh",60*24*7)
     db.add(m.RefreshSession(user_id=user.id,token_hash=token_hash(refresh),expires_at=datetime.now(timezone.utc)+timedelta(days=7))); db.commit()
-    response.set_cookie("refresh_token",refresh,httponly=True,secure=settings.environment=="production",samesite="lax",max_age=604800,path="/api/v1/auth")
+    _set_refresh_cookie(response, refresh)
     return {"access_token":access,"user":s.UserOut.model_validate(user)}
 @router.post("/api/v1/auth/refresh")
-def refresh(response:Response,refresh_token:str|None=Cookie(None),db:Session=Depends(get_db)):
+def refresh(request:Request,response:Response,refresh_token:str|None=Cookie(None),db:Session=Depends(get_db)):
+    _assert_trusted_auth_origin(request)
     if not refresh_token: raise HTTPException(401,"Refresh token missing")
     payload=decode(refresh_token)
     if payload.get("kind")!="refresh": raise HTTPException(401,"Invalid refresh token")
@@ -36,14 +76,15 @@ def refresh(response:Response,refresh_token:str|None=Cookie(None),db:Session=Dep
     if not session or session.expires_at<datetime.now(timezone.utc): raise HTTPException(401,"Session expired")
     user=db.get(m.User,UUID(payload["sub"])); session.revoked_at=datetime.now(timezone.utc)
     new_refresh=token(user,"refresh",60*24*7); db.add(m.RefreshSession(user_id=user.id,token_hash=token_hash(new_refresh),expires_at=datetime.now(timezone.utc)+timedelta(days=7))); db.commit()
-    response.set_cookie("refresh_token",new_refresh,httponly=True,secure=settings.environment=="production",samesite="lax",max_age=604800,path="/api/v1/auth")
+    _set_refresh_cookie(response, new_refresh)
     return {"access_token":token(user)}
 @router.post("/api/v1/auth/logout",status_code=204)
-def logout(response:Response,refresh_token:str|None=Cookie(None),db:Session=Depends(get_db)):
+def logout(request:Request,response:Response,refresh_token:str|None=Cookie(None),db:Session=Depends(get_db)):
+    _assert_trusted_auth_origin(request)
     if refresh_token:
         session=db.scalar(select(m.RefreshSession).where(m.RefreshSession.token_hash==token_hash(refresh_token)))
         if session: session.revoked_at=datetime.now(timezone.utc); db.commit()
-    response.delete_cookie("refresh_token",path="/api/v1/auth")
+    _delete_refresh_cookie(response)
 @router.get("/api/v1/auth/me",response_model=s.UserOut)
 def me(user:m.User=Depends(current_user)): return user
 @router.post("/api/v1/auth/change-password",status_code=204)
