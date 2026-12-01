@@ -54,13 +54,25 @@ class Settings(BaseSettings):
             raise ValueError("SUPABASE_SERVICE_ROLE_KEY is required")
         database = make_url(self.database_url)
         database_host = (database.host or "").lower()
-        if not (
+        is_local_database = database_host in {
+            "localhost",
+            "127.0.0.1",
+            "::1",
+            "host.docker.internal",
+        }
+        is_supabase_database = (
             database_host.endswith(".supabase.co")
             or database_host.endswith(".pooler.supabase.com")
-        ):
-            raise ValueError("DATABASE_URL must point to Supabase PostgreSQL")
-        if database.query.get("sslmode") not in {"require", "verify-ca", "verify-full"}:
-            raise ValueError("DATABASE_URL must require TLS with sslmode=require or stronger")
+        )
+        if self.environment == "development" and is_local_database:
+            pass
+        elif is_supabase_database:
+            if database.query.get("sslmode") not in {"require", "verify-ca", "verify-full"}:
+                raise ValueError("DATABASE_URL must require TLS with sslmode=require or stronger")
+        else:
+            raise ValueError(
+                "DATABASE_URL must point to local PostgreSQL in development or Supabase PostgreSQL"
+            )
         if self.environment == "production":
             if self.jwt_secret == "development-only-change-me" or len(self.jwt_secret) < 32:
                 raise ValueError("JWT_SECRET must be a production secret of at least 32 characters")

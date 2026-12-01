@@ -52,12 +52,11 @@ def _development_settings(**overrides) -> Settings:
     return Settings(**(values | overrides))
 
 
-def test_all_environments_require_supabase_postgresql_and_storage():
-    with pytest.raises(ValidationError, match="Supabase PostgreSQL"):
-        _development_settings(
-            database_url="postgresql://user:password@localhost/stockbridge?sslmode=require",
-        )
-
+def test_development_allows_local_postgresql_but_requires_supabase_storage():
+    settings = _development_settings(
+        database_url="postgresql://user:password@localhost/stockbridge",
+    )
+    assert make_url(settings.database_url).host == "localhost"
     with pytest.raises(ValidationError, match="STORAGE_BACKEND"):
         _development_settings(storage_backend="local")
 
@@ -66,4 +65,19 @@ def test_supabase_database_url_requires_tls():
     with pytest.raises(ValidationError, match="require TLS"):
         _development_settings(
             database_url="postgresql://postgres.project:password@aws-0-region.pooler.supabase.com:5432/postgres",
+        )
+
+
+def test_local_postgresql_is_rejected_outside_development():
+    with pytest.raises(ValidationError, match="local PostgreSQL in development"):
+        _development_settings(
+            environment="production",
+            database_url="postgresql://user:password@localhost/stockbridge",
+        )
+
+
+def test_development_rejects_nonlocal_non_supabase_database_hosts():
+    with pytest.raises(ValidationError, match="local PostgreSQL in development"):
+        _development_settings(
+            database_url="postgresql://user:password@db.example/stockbridge?sslmode=require",
         )

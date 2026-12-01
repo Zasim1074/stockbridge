@@ -65,32 +65,32 @@ Each team updates the same business record instead of passing disconnected sprea
 <a id="slide-04"></a>
 ## 04 / Try the local demo
 
-You need Docker and Node.js, plus a **dedicated development Supabase project**. Localhost runs only the frontend and API; all database records and attachments persist in Supabase. Never point this development setup at the production project. First create the local settings file:
+You need a running local PostgreSQL server and Node.js. pgAdmin is the administration client; the PostgreSQL server must be running and the `stockbridge` database must exist. Local business data uses your local PostgreSQL server; document uploads remain in Supabase Storage. Keep local Supabase credentials backend-only and never use production database credentials for development. First create the local settings file:
 
 ```bash
 cp .env.example .env
 ```
 
-Set `DATABASE_URL` to the development project's PostgreSQL connection-pooler URL with `sslmode=require`, and set `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `STORAGE_BACKEND=supabase` using that same development project. Keep the service-role key only in the backend `.env`; never add it to a `VITE_` variable. Create the private `stockbridge-documents` bucket in the development project's Storage settings. Add a matching Google reCAPTCHA v2 site key and secret to `.env`; allow `localhost` for that key. For production, use a separate Supabase project and put its database URL and storage credentials in Railway, while Vercel gets only the public site key. Allow the deployed domain in Google reCAPTCHA.
+Set `DATABASE_URL` to your local PostgreSQL connection, for example `postgresql://postgres:<your-local-password>@127.0.0.1:5432/stockbridge`. Set `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `STORAGE_BACKEND=supabase` for a development Supabase project to store documents; keep the service-role key only in `.env`, never in a `VITE_` variable. Create the private `stockbridge-documents` bucket in that Supabase project's Storage settings. Add a matching Google reCAPTCHA v2 site key and secret to `.env`; allow `localhost` for that key. Production continues to use a separate Supabase project for PostgreSQL and Storage: set its database URL and storage credentials in Railway, while Vercel gets only the public site key. Allow the deployed domain in Google reCAPTCHA.
 
-Start the API (no local database container or filesystem storage is used):
+Apply migrations and start the API locally:
 
 ```bash
 cd backend
-docker compose --env-file ../.env up --build
+source .venv/bin/activate
+alembic upgrade head
+uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-After confirming the configured Supabase project is the development project, apply schema changes explicitly:
+In a separate backend terminal, seed demo data only in your local development database:
 
 ```bash
-docker compose --env-file ../.env exec backend alembic upgrade head
+cd backend
+source .venv/bin/activate
+python -m app.seed
 ```
 
-Only seed demo data in that same development project:
-
-```bash
-docker compose --env-file ../.env exec backend python -m app.seed
-```
+If you run the backend in Docker instead of directly on your machine, use `host.docker.internal` (rather than `127.0.0.1`) in `DATABASE_URL` so the container can reach PostgreSQL on the host.
 
 In another terminal, start the web app:
 
