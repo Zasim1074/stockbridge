@@ -86,14 +86,23 @@ npm install
 npm run dev
 ```
 
-Open <http://localhost:5173> and use the development account:
+Open <http://localhost:5173>, complete the reCAPTCHA check, and choose a local demo role:
 
-```text
-Email:    owner@stockbridge.test
-Password: Owner@123
-```
+| Role | Email | Password |
+| --- | --- | --- |
+| Owner | `owner@stockbridge.test` | `Owner@123` |
+| Salesperson | `sales@stockbridge.test` | `Sales-Demo@123` |
+| Warehouse staff | `warehouse@stockbridge.test` | `Warehouse-Demo@123` |
+| Delivery person | `delivery@stockbridge.test` | `Delivery-Demo@123` |
+| Accountant | `accountant@stockbridge.test` | `Account-Demo@123` |
+| Inventory manager | `inventory@stockbridge.test` | `Inventory-Demo@123` |
+| Purchase manager | `purchasing@stockbridge.test` | `Purchase-Demo@123` |
+| Sales manager | Not seeded | Not seeded |
+| Customer | Not seeded | Not seeded |
 
-**Development account only. Never use these credentials for live business.** Keep `.env` on your machine; production settings belong in the hosting providers.
+The local seed creates the seven listed accounts only when those email addresses do not already exist; it does not reset existing passwords. Sales manager and customer are defined roles but have no seeded demo accounts. Customer self-service is not yet available.
+
+**These are local development demo credentials only. Never use them for live business or production.** The demo seed is disabled in production. Keep `.env` on your machine; production settings belong in the hosting providers.
 
 ---
 
