@@ -1,7 +1,17 @@
 from pathlib import Path
 
-from pydantic import model_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import make_url
+
+
+def normalize_database_url(database_url: str) -> str:
+    url = make_url(database_url)
+    if url.drivername in {"postgres", "postgresql"}:
+        url = url.set(drivername="postgresql+psycopg")
+    elif url.drivername != "postgresql+psycopg":
+        raise ValueError("DATABASE_URL must use PostgreSQL with Psycopg 3")
+    return url.render_as_string(hide_password=False)
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=Path(__file__).resolve().parents[2] / ".env", extra="ignore")
@@ -18,6 +28,11 @@ class Settings(BaseSettings):
     supabase_url: str = ""
     supabase_service_role_key: str = ""
     supabase_storage_bucket: str = "stockbridge-documents"
+
+    @field_validator("database_url", mode="before")
+    @classmethod
+    def use_psycopg3(cls, value: str) -> str:
+        return normalize_database_url(value)
 
     @model_validator(mode="after")
     def validate_production_secrets(self):

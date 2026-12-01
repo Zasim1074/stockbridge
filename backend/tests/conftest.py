@@ -7,6 +7,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import sessionmaker
 
+from app.core.config import normalize_database_url
 from app.db import session as db_module
 import app.seed as seed_module
 from app.db.base import Base
@@ -24,6 +25,7 @@ def integration_engine():
     if not database_url:
         pytest.skip("Set TEST_DATABASE_URL to run PostgreSQL integration tests.")
 
+    database_url = normalize_database_url(database_url)
     database_name = make_url(database_url).database or ""
     if not database_name.endswith("_test"):
         pytest.fail("TEST_DATABASE_URL must target a dedicated database ending in '_test'.")

@@ -22,9 +22,31 @@ Preserve the React/Vite/TypeScript/plain-CSS and FastAPI/PostgreSQL architecture
 - Ponytail was not available among the workspace tools when checked.
 - Latest verification: 34 backend tests and 35 frontend tests passed; the frontend production build and Alembic static SQL generation through `0007_document_attachments` passed. 9 PostgreSQL integration tests remain skipped. `git diff --check` passed. Do not treat the demo seed's database scenario as verified until its integration test runs against the isolated database.
 
+## Railway production environment
+
+Configure these variables on the Railway backend service before deploying:
+
+```text
+ENVIRONMENT=production
+DATABASE_URL=postgresql://<Railway PostgreSQL credentials and host>/<database>
+JWT_SECRET=<unique production secret, at least 32 characters>
+RECAPTCHA_SECRET=<Google reCAPTCHA secret key>
+CORS_ORIGINS=https://<deployed-frontend-origin>
+STORAGE_BACKEND=supabase
+SUPABASE_URL=https://<project-ref>.supabase.co
+SUPABASE_SERVICE_ROLE_KEY=<Supabase service_role key>
+SUPABASE_STORAGE_BUCKET=stockbridge-documents
+```
+
+`ENVIRONMENT=production` activates the settings validator. It rejects the development JWT secret or any JWT secret shorter than 32 characters, an empty `RECAPTCHA_SECRET`, any `STORAGE_BACKEND` other than the exact value `supabase`, and empty `SUPABASE_URL` or `SUPABASE_SERVICE_ROLE_KEY`. The code does not otherwise validate the URL or key format; use the project URL and service-role key from the matching Supabase project. Keep the service-role key only in Railway's backend secrets, never in the frontend.
+
+`SUPABASE_STORAGE_BUCKET` defaults to `stockbridge-documents` and is not checked during startup. Set it if using another bucket. The bucket must already exist in Supabase Storage; the application does not create it. Storage uploads, downloads, and deletes use the Supabase Storage HTTP REST endpoints through `httpx`, not the Supabase SDK. Railway supplies `PORT`; the server binds to it. `DATABASE_URL` is needed by the database engine and the configured Alembic pre-deploy migration, and `CORS_ORIGINS` should be the exact deployed frontend origin.
+
+The backend installs `psycopg[binary]` (Psycopg 3). Settings normalize plain `postgresql://` and legacy `postgres://` URLs to `postgresql+psycopg://`; SQLAlchemy and Alembic both receive the normalized URL. Do not configure `postgresql+psycopg2://` or another driver scheme: startup settings validation rejects them. The Docker build imports Psycopg and verifies SQLAlchemy resolves the `psycopg` driver.
+
 ## Next required item
 
-Immediate task is live assessment deployment. Blockers confirmed December 1, 2026: global `railway`/`vercel` binaries are absent; ephemeral CLI checks found Railway `Unauthorized` and Vercel `Logged out`; no root/backend/frontend `.env` files exist; PostgreSQL ports 5432/5433 do not respond and a direct connection was denied by the shell sandbox. After the user reported permissions and both CLIs were ready, the verification still reported the same failures. Computer Use could not create `/Users/floorwalktech/Library/Caches/com.github.computeruse.service/platform-v1` (`Operation not permitted`), and Railway could not write its update cache. Do not retry these denied operations or use alternate access paths. Sandbox policy must be updated and CLI login must actually complete before proceeding. No live URL, migration application, or reviewer credentials exist yet.
+Immediate task is live assessment deployment. Historical blockers confirmed December 1, 2026: global `railway`/`vercel` binaries were absent; ephemeral CLI checks found Railway `Unauthorized` and Vercel `Logged out`; no root/backend/frontend `.env` files existed at that check; PostgreSQL ports 5432/5433 did not respond and a direct connection was denied by the shell sandbox. After the user reported permissions and both CLIs were ready, verification still found the same CLI failures. Computer Use could not create `/Users/floorwalktech/Library/Caches/com.github.computeruse.service/platform-v1` (`Operation not permitted`), and Railway could not write its update cache. Do not retry these denied operations or use alternate access paths. Sandbox policy must be updated and CLI login must actually complete before proceeding. On December 2, the supplied Railway domain returned Railway's 404 `Application not found` response for `/health`, `/`, and `/api/docs`; no live app has been verified, and no successful migration or reviewer credentials exist yet.
 
 After deployment, continue organization/tax settings, configurable credit policies/permissions, password reset, notifications, and customer access. The local attachment adapter is not a production object-storage adapter.
 

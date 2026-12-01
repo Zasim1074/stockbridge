@@ -210,6 +210,8 @@ cp .env.example .env
 
 Set a strong, unique `JWT_SECRET`, production CORS origins, database credentials, `RECAPTCHA_SECRET`, and `ENVIRONMENT=production` when deploying. The reCAPTCHA secret must never use a `VITE_` prefix or be stored in the frontend because Vite exposes those values to browsers.
 
+The backend uses Psycopg 3 (`psycopg[binary]`). `DATABASE_URL` may use the standard `postgresql://` or legacy `postgres://` scheme; backend settings normalize either to `postgresql+psycopg://` before SQLAlchemy and Alembic use it. Explicit driver URLs other than `postgresql+psycopg://`, including `postgresql+psycopg2://`, are rejected. Alembic escapes percent-encoded credentials when placing the URL in its config.
+
 ## Database and migrations
 
 The SQLAlchemy models are in `backend/app/models.py`. Alembic migrations are in `backend/migrations/`; revision `0003_returns_and_reversals` adds return, refund, and reversal records, and `0004_inventory_operations` adds transfers, adjustments, counts, and their accounts.
@@ -321,8 +323,8 @@ Railway and Vercel deployment configuration is included. Production attachments 
 
 ### Production topology
 
-- **Supabase:** Create a PostgreSQL project and copy its session-pooler connection string (port 5432). Railway commonly requires the IPv4-compatible pooler. Change the scheme to `postgresql+psycopg://` before assigning it to `DATABASE_URL`; percent-encode reserved characters in the password. Create a private Storage bucket named `stockbridge-documents` with a 5 MB file limit and PDF, PNG, and JPEG MIME types.
-- **Railway:** Create a service from this repository with `backend` as its Root Directory. The included Dockerfile runs Alembic before starting FastAPI and the Railway config checks `/health`. Configure `DATABASE_URL`, a unique 32+ character `JWT_SECRET`, `JWT_ALGORITHM=HS256`, `RECAPTCHA_SECRET`, `ACCESS_TOKEN_MINUTES=30`, `CORS_ORIGINS` with the final Vercel origin, `ENVIRONMENT=production`, `LOG_LEVEL=INFO`, `STORAGE_BACKEND=supabase`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `SUPABASE_STORAGE_BUCKET=stockbridge-documents`.
+- **Supabase:** Create a PostgreSQL project and copy its session-pooler connection string (port 5432). Railway commonly requires the IPv4-compatible pooler. Assign its `postgresql://` connection string to `DATABASE_URL`; the backend normalizes it to Psycopg 3. Percent-encode reserved characters in the password. Create a private Storage bucket named `stockbridge-documents` with a 5 MB file limit and PDF, PNG, and JPEG MIME types.
+- **Railway:** Create a service from this repository with `backend` as its Root Directory. The Railway pre-deploy command applies Alembic migrations before starting FastAPI, and Railway checks `/health`. Configure `DATABASE_URL`, a unique 32+ character `JWT_SECRET`, `JWT_ALGORITHM=HS256`, `RECAPTCHA_SECRET`, `ACCESS_TOKEN_MINUTES=30`, `CORS_ORIGINS` with the final Vercel origin, `ENVIRONMENT=production`, `LOG_LEVEL=INFO`, `STORAGE_BACKEND=supabase`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `SUPABASE_STORAGE_BUCKET=stockbridge-documents`.
 - **Vercel:** Import the same repository with `frontend` as its Root Directory. Configure `VITE_API_URL` with the public Railway URL, `VITE_PUBLIC_URL` with the final Vercel origin, and `VITE_RECAPTCHA_SITE_KEY`. The included Vercel config preserves client-side routes on direct navigation.
 
 Deploy Railway first, then Vercel, update Railway `CORS_ORIGINS` to the final Vercel URL, and redeploy both services. Verify `/health`, login, a protected API request, and one migration-backed workflow before sharing the application.
