@@ -24,14 +24,14 @@
     "zod": "latest"
   },
   "devDependencies": {
-    "@testing-library/jest-dom": "^8.0.0",
+    "@testing-library/jest-dom": "6.6.3",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.13",
     "@types/react": "latest",
     "@types/react-dom": "latest",
-    "jsdom": "^31.0.1",
+    "jsdom": "26.1.0",
     "typescript": "latest",
     "vite": "latest",
-    "vitest": "^5.1.2"
+    "vitest": "4.1.12"
   }
 }
