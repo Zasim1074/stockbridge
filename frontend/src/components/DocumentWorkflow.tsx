@@ -151,17 +151,56 @@ function InvoiceForm({ kind, onSaved }: { kind: "purchase-invoices" | "sales-inv
   const purchase = kind === "purchase-invoices";
   const [sourceId, setSourceId] = useState("");
   const [invoiceDate, setInvoiceDate] = useState(new Date().toISOString().slice(0, 10));
+  const [quantities, setQuantities] = useState<Record<string, number>>({});
   const queryClient = useQueryClient();
   const sourceKey = purchase ? queryKeys.purchaseOrders : queryKeys.salesOrders;
   const orders = useQuery({
     queryKey: sourceKey,
     queryFn: async () => (await api.get(purchase ? "/api/v1/purchase-orders" : "/api/v1/sales-orders")).data as OrderSource[],
   });
+  const invoiceQueryKey = queryKeys.invoices(purchase ? "purchase" : "sales");
+  const invoices = useQuery({
+    queryKey: invoiceQueryKey,
+    queryFn: async () => (await api.get("/api/v1/invoices", { params: { kind: purchase ? "purchase" : "sales" } })).data as Invoice[],
+  });
+  const receipts = useQuery({
+    queryKey: queryKeys.receipts,
+    queryFn: async () => (await api.get("/api/v1/goods-receipts")).data as Array<{
+      purchase_order_id: string; status: string;
+      items: Array<{ purchase_order_item_id: string; accepted_qty: number }>;
+    }>,
+    enabled: purchase,
+  });
   const eligible = (orders.data ?? []).filter((order) => purchase
     ? ["partial", "complete"].includes(order.status)
     : ["confirmed", "partial", "complete"].includes(order.status));
+  const order = eligible.find((item) => item.id === sourceId);
+  const invoiceableLines = (order?.items ?? []).map((line) => {
+    const sourceField = purchase ? "purchase_order_item_id" : "sales_order_item_id";
+    const alreadyInvoiced = (invoices.data ?? [])
+      .filter((invoice) => invoice.source_id === order?.id)
+      .flatMap((invoice) => invoice.items ?? [])
+      .filter((invoiceLine) => invoiceLine[sourceField] === line.id)
+      .reduce((sum, invoiceLine) => sum + Number(invoiceLine.quantity), 0);
+    const accepted = purchase
+      ? (receipts.data ?? [])
+        .filter((receipt) => receipt.purchase_order_id === order?.id && receipt.status === "posted")
+        .flatMap((receipt) => receipt.items)
+        .filter((receiptLine) => receiptLine.purchase_order_item_id === line.id)
+        .reduce((sum, receiptLine) => sum + Number(receiptLine.accepted_qty), 0)
+      : Number(line.quantity);
+    return { ...line, remaining: Math.max(0, Math.min(Number(line.quantity), accepted) - alreadyInvoiced) };
+  }).filter((line) => line.remaining > 0);
+  useEffect(() => {
+    setQuantities(Object.fromEntries(invoiceableLines.map((line) => [line.id, line.remaining])));
+  }, [sourceId, invoices.data, receipts.data, orders.data]);
   const save = useMutation({
-    mutationFn: () => api.post(purchase ? "/api/v1/invoices/purchase" : "/api/v1/invoices/sales", { source_id: sourceId, invoice_date: invoiceDate }),
+    mutationFn: () => api.post(purchase ? "/api/v1/invoices/purchase" : "/api/v1/invoices/sales", {
+      source_id: sourceId,
+      invoice_date: invoiceDate,
+      items: invoiceableLines.filter((line) => (quantities[line.id] ?? 0) > 0)
+        .map((line) => ({ source_item_id: line.id, quantity: quantities[line.id] })),
+    }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.invoices(purchase ? "purchase" : "sales") });
       onSaved();
@@ -171,14 +210,21 @@ function InvoiceForm({ kind, onSaved }: { kind: "purchase-invoices" | "sales-inv
     event.preventDefault();
     if (sourceId) save.mutate();
   }
-  if (orders.isLoading) return <div className="loading">Loading orders...</div>;
-  if (orders.error) return <div className="error-box" role="alert">Unable to load orders.</div>;
+  if (orders.isLoading || invoices.isLoading || (purchase && receipts.isLoading)) return <div className="loading">Loading orders...</div>;
+  if (orders.error || invoices.error || (purchase && receipts.error)) return <div className="error-box" role="alert">Unable to load orders and invoice history.</div>;
   return <form className="workflow-form" onSubmit={submit}>
-    <SearchableSelect label={purchase ? "Received purchase order" : "Confirmed sales order"} options={eligible.map((order) => ({ value: order.id, label: `${order.number} · ${order.status}` }))} value={sourceId} onChange={setSourceId} />
+    <SearchableSelect label={purchase ? "Received purchase order" : "Confirmed sales order"} options={eligible.map((order) => ({ value: order.id, label: `${order.number} · ${order.status}` }))} value={sourceId} onChange={(value) => { setSourceId(value); setQuantities({}); }} />
     <label>Invoice date<input type="date" required value={invoiceDate} onChange={(event) => setInvoiceDate(event.target.value)} /></label>
-    <p className="form-hint">Posting creates the invoice balance and journal entry. The source transaction is not posted twice.</p>
+    {order && invoiceableLines.map((line, index) => <label key={line.id}>
+      Line {index + 1} · quantity available to invoice {line.remaining}
+      <input aria-label={`Invoice quantity ${index + 1}`} type="number" min="0" max={line.remaining} step="any"
+        value={quantities[line.id] ?? 0}
+        onChange={(event) => setQuantities({ ...quantities, [line.id]: Number(event.target.value) })} />
+      <span className="form-hint">Unit price ₹{line.unit_price} · tax {line.tax_rate}%</span>
+    </label>)}
+    <p className="form-hint">Invoice quantities are limited to unbilled sales quantities or accepted purchase receipts. Remaining quantities can be invoiced later.</p>
     <WorkflowError error={save.error} />
-    <div className="modal-actions"><button className="primary" disabled={!sourceId || save.isPending}>{save.isPending ? "Posting..." : "Post invoice"}</button></div>
+    <div className="modal-actions"><button className="primary" disabled={!sourceId || !invoiceableLines.some((line) => (quantities[line.id] ?? 0) > 0) || save.isPending}>{save.isPending ? "Posting..." : "Post invoice"}</button></div>
   </form>;
 }
 

@@ -7,7 +7,14 @@ import Documents from "../pages/Documents";
 import Inventory from "../pages/Inventory";
 import Parties from "../pages/Parties";
 import Products from "../pages/Products";
+import Reports from "../pages/Reports";
 import Warehouses from "../pages/Warehouses";
+import AdminUsers from "../pages/Users";
+import Audit from "../pages/Audit";
+import Returns from "../pages/Returns";
+import StockOperations from "../pages/StockOperations";
+import Expenses from "../pages/Expenses";
+import Approvals from "../pages/Approvals";
 import { renderApp } from "../test/render";
 
 vi.mock("../api", () => ({
@@ -212,7 +219,193 @@ describe("warehouse management", () => {
   });
 });
 
+describe("administration", () => {
+  it("creates a user and records role updates", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.get).mockResolvedValue({ data: [] } as never);
+    vi.mocked(api.post).mockResolvedValue({ data: {} } as never);
+
+    renderApp(<AdminUsers />);
+    await user.click(await screen.findByRole("button", { name: /new user/i }));
+    await user.type(screen.getByLabelText("Email"), "clerk@example.com");
+    await user.type(screen.getByLabelText("Full name"), "Warehouse Clerk");
+    await user.type(screen.getByLabelText(/Temporary password/), "A-secure-temp-password");
+    await user.selectOptions(screen.getByLabelText("Role"), "warehouse_staff");
+    await user.click(screen.getByRole("button", { name: "Create user" }));
+
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/v1/users", {
+      email: "clerk@example.com",
+      full_name: "Warehouse Clerk",
+      password: "A-secure-temp-password",
+      role: "warehouse_staff",
+    }));
+  });
+
+  it("shows scoped audit activity", async () => {
+    vi.mocked(api.get).mockResolvedValue({ data: [{
+      id: "audit-1", action: "user.create", entity_type: "User", entity_id: "user-1",
+      actor_id: "owner-1", details: { role: "salesperson" }, created_at: "2026-01-01T10:00:00Z",
+    }] } as never);
+
+    renderApp(<Audit />);
+
+    expect(await screen.findByText("user.create")).toBeInTheDocument();
+    expect(screen.getByText('{"role":"salesperson"}')).toBeInTheDocument();
+    expect(api.get).toHaveBeenCalledWith("/api/v1/audit");
+  });
+});
+
+describe("returns", () => {
+  it("submits a quantity-limited sales return for inspection", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.get).mockImplementation(async (url) => {
+      if (url === "/api/v1/invoices") return { data: [{
+        id: "invoice-1", number: "SI-000001", party_id: "customer-1", outstanding: 0,
+        items: [{ id: "invoice-line-1", product_id: "product-1", quantity: 3, unit_price: 150, tax_rate: 0 }],
+      }] } as never;
+      if (url === "/api/v1/products") return { data: { items: [
+        { id: "product-1", sku: "RICE-1", name: "Rice" },
+      ] } } as never;
+      return { data: [] } as never;
+    });
+    vi.mocked(api.post).mockResolvedValue({ data: {} } as never);
+
+    renderApp(<Returns kind="sales" />);
+    await user.click(await screen.findByRole("button", { name: "Create return" }));
+    await user.selectOptions(screen.getByLabelText("Posted source invoice"), "invoice-1");
+    await user.type(await screen.findByLabelText("Return quantity Rice"), "1");
+    await user.type(screen.getByLabelText("Return reason"), "Damaged packaging");
+    await user.click(screen.getByRole("button", { name: "Submit for inspection" }));
+
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/v1/returns/sales", {
+      invoice_id: "invoice-1",
+      reason: "Damaged packaging",
+      items: [{ invoice_item_id: "invoice-line-1", quantity: 1 }],
+    }));
+  });
+
+  it("can request a balanced reversal for a payment", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.get).mockResolvedValue({ data: [{
+      id: "payment-1", number: "REC-000001", status: "posted", amount: 100,
+      allocated_amount: 50, direction: "receipt", is_reversed: false,
+    }] } as never);
+    vi.mocked(api.post).mockResolvedValue({ data: {} } as never);
+
+    renderApp(<Documents kind="payments" />);
+    await user.click(await screen.findByRole("button", { name: "Reverse" }));
+    await user.type(screen.getByLabelText("Reason"), "Duplicate receipt");
+    await user.click(screen.getByRole("button", { name: "Post reversal" }));
+
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/v1/payments/payment-1/reverse", {
+      reason: "Duplicate receipt",
+    }));
+  });
+});
+
+describe("inventory operations", () => {
+  it("creates a traceable warehouse transfer", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.get).mockImplementation(async (url) => {
+      if (url === "/api/v1/warehouses") return { data: [
+        { id: "wh-1", code: "MAIN", name: "Main Warehouse" },
+        { id: "wh-2", code: "EAST", name: "East Warehouse" },
+      ] } as never;
+      if (url === "/api/v1/products") return { data: { items: [
+        { id: "product-1", sku: "RICE-1", name: "Rice" },
+      ] } } as never;
+      return { data: [] } as never;
+    });
+    vi.mocked(api.post).mockResolvedValue({ data: {} } as never);
+
+    renderApp(<StockOperations />);
+    expect(await screen.findAllByRole("option", { name: "Main Warehouse" })).toHaveLength(2);
+    await user.selectOptions(await screen.findByLabelText("From warehouse"), "wh-1");
+    await user.selectOptions(screen.getByLabelText("To warehouse"), "wh-2");
+    await user.type(screen.getByLabelText("Quantity"), "2");
+    await user.click(screen.getByRole("button", { name: "Create transfer" }));
+
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/v1/inventory/transfers", {
+      from_warehouse_id: "wh-1",
+      to_warehouse_id: "wh-2",
+      items: [{ product_id: "product-1", quantity: 2 }],
+    }));
+  });
+});
+
+describe("expense management", () => {
+  it("submits an expense to the approval workflow", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.get).mockImplementation(async (url) => {
+      if (url === "/api/v1/accounts") return { data: [
+        { id: "account-1", code: "GENERAL_EXPENSES", name: "General Expenses", account_type: "expense" },
+      ] } as never;
+      if (url === "/api/v1/expense-categories") return { data: [
+        { id: "category-1", name: "General", account_id: "account-1" },
+      ] } as never;
+      return { data: [] } as never;
+    });
+    vi.mocked(api.post).mockResolvedValue({ data: {} } as never);
+
+    renderApp(<Expenses />);
+    await screen.findByRole("option", { name: "General" });
+    await user.selectOptions(screen.getByLabelText("Category"), "category-1");
+    await user.type(screen.getByLabelText("Description"), "Office supplies");
+    await user.type(screen.getByLabelText("Amount (₹)"), "125.50");
+    await user.click(screen.getByRole("button", { name: "Submit expense" }));
+
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/v1/expenses", {
+      category_id: "category-1",
+      description: "Office supplies",
+      amount: 125.5,
+      expense_date: expect.any(String),
+      method: "bank",
+    }));
+  });
+});
+
+describe("approval queue", () => {
+  it("posts an expense approval and refreshes the queue", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.get).mockResolvedValue({ data: [{
+      id: "expense-1", kind: "expense", number: "EXP-000001", amount: 125,
+      created_at: "2026-01-01T10:00:00Z", status: "submitted",
+    }] } as never);
+    vi.mocked(api.post).mockResolvedValue({ data: {} } as never);
+
+    renderApp(<Approvals />);
+    expect(await screen.findByText("EXP-000001")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Approve and post" }));
+
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/v1/expenses/expense-1/approve"));
+  });
+});
+
 describe("operations lists", () => {
+  it("opens a printable transaction detail with audit history", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.get).mockImplementation(async (url) => {
+      if (url.endsWith("/attachments")) return { data: [] } as never;
+      if (url.startsWith("/api/v1/documents/")) return { data: {
+        document: {
+          id: "doc1", number: "PO-001", status: "approved", total: 250,
+          items: [{ id: "line1", product_id: "product-1", quantity: 2, unit_price: 125, line_total: 250 }],
+        },
+        related: { goods_receipts: [{ number: "GRN-001", status: "posted" }] },
+        audit: [{ action: "purchase_order.approve", created_at: "2026-01-01T10:00:00Z" }],
+      } } as never;
+      return { data: [{ id: "doc1", number: "PO-001", status: "approved", total: 250 }] } as never;
+    });
+
+    renderApp(<Documents kind="purchase" />);
+    await user.click(await screen.findByRole("button", { name: "Details / Print" }));
+
+    expect(await screen.findByText("GRN-001 · posted")).toBeInTheDocument();
+    expect(screen.getByText("purchase order approve")).toBeInTheDocument();
+    expect(api.get).toHaveBeenCalledWith("/api/v1/documents/purchase/doc1");
+    expect(screen.getByRole("button", { name: "Print / Save PDF" })).toBeInTheDocument();
+  });
+
   it.each([
     ["purchase", "/api/v1/purchase-orders", "Purchase"],
     ["sales", "/api/v1/sales-orders", "Sales"],
@@ -228,6 +421,27 @@ describe("operations lists", () => {
     expect(await screen.findByRole("heading", { name: title })).toBeInTheDocument();
     expect(await screen.findByText("DOC-001")).toBeInTheDocument();
     expect(api.get).toHaveBeenCalledWith(endpoint);
+  });
+
+  describe("finance reports", () => {
+    it("renders journal-backed trial balance totals", async () => {
+      vi.mocked(api.get).mockResolvedValue({
+        data: {
+          items: [{
+            account_code: "BANK", account_name: "Bank", account_type: "asset",
+            debit: 100, credit: 25, debit_balance: 75, credit_balance: 0,
+          }],
+          total_debits: 100,
+          total_credits: 25,
+        },
+      } as never);
+
+      renderApp(<Reports />);
+
+      expect(await screen.findByText("BANK")).toBeInTheDocument();
+      expect(screen.getByText("75")).toBeInTheDocument();
+      expect(api.get).toHaveBeenCalledWith("/api/v1/reports/trial-balance", { params: { as_of: undefined } });
+    });
   });
 
   it("shows an error when an operations list cannot load", async () => {
@@ -305,5 +519,32 @@ describe("operations lists", () => {
       warehouse_id: "warehouse-1",
       items: [{ product_id: "product-1", quantity: 5, unit_price: 100, tax_rate: 5 }],
     }));
+  });
+
+  it("posts a partial sales invoice using source-order item quantities", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.get).mockImplementation(async (url) => {
+      if (url === "/api/v1/sales-orders") return { data: [{
+        id: "so-1", number: "SO-001", status: "confirmed",
+        items: [{ id: "so-line-1", product_id: "product-1", quantity: 10, unit_price: 130, tax_rate: 0 }],
+      }] } as never;
+      if (url === "/api/v1/invoices") return { data: [] } as never;
+      return { data: [] } as never;
+    });
+    vi.mocked(api.post).mockResolvedValue({ data: {} } as never);
+
+    renderApp(<Documents kind="sales-invoices" />);
+    await user.click(await screen.findByRole("button", { name: "Post customer invoice" }));
+    await user.click(await screen.findByRole("combobox", { name: "Confirmed sales order" }));
+    await user.type(screen.getByRole("combobox", { name: "Confirmed sales order" }), "SO-001");
+    await user.click(await screen.findByRole("option", { name: /SO-001/ }));
+    await user.clear(await screen.findByRole("spinbutton", { name: "Invoice quantity 1" }));
+    await user.type(screen.getByRole("spinbutton", { name: "Invoice quantity 1" }), "4");
+    await user.click(screen.getByRole("button", { name: "Post invoice" }));
+
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/v1/invoices/sales", expect.objectContaining({
+      source_id: "so-1",
+      items: [{ source_item_id: "so-line-1", quantity: 4 }],
+    })));
   });
 });

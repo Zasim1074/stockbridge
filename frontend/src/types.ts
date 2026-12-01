@@ -39,8 +39,19 @@ export type Invoice = {
   number: string;
   kind: "sales" | "purchase";
   party_id: string;
+  source_id: string;
   total: number;
   outstanding: number;
   due_date: string;
   status: string;
+  items: Array<{
+    id: string;
+    purchase_order_item_id?: string | null;
+    sales_order_item_id?: string | null;
+    product_id: string;
+    quantity: number;
+    unit_price: number;
+    tax_rate: number;
+    line_total: number;
+  }>;
 };

@@ -1,9 +1,39 @@
-import axios from "axios";
+import axios, { type InternalAxiosRequestConfig } from "axios";
 
 export const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL ?? "http://localhost:8000",
   withCredentials: true,
 });
+
+let accessToken: string | null = null;
+let refreshPromise: Promise<string> | null = null;
+
+export function setAccessToken(token: string) {
+  accessToken = token;
+}
+
+export function clearAccessToken() {
+  accessToken = null;
+}
+
+export function refreshAccessToken(): Promise<string> {
+  if (!refreshPromise) {
+    refreshPromise = api.post("/api/v1/auth/refresh")
+      .then(({ data }) => {
+        setAccessToken(data.access_token);
+        return data.access_token as string;
+      })
+      .catch((error: unknown) => {
+        clearAccessToken();
+        window.dispatchEvent(new Event("session-expired"));
+        throw error;
+      })
+      .finally(() => {
+        refreshPromise = null;
+      });
+  }
+  return refreshPromise;
+}
 
 export function apiErrorMessage(error: unknown, fallback: string): string {
   if (!axios.isAxiosError(error)) return fallback;
@@ -23,15 +53,27 @@ export function apiErrorMessage(error: unknown, fallback: string): string {
 }
 
 api.interceptors.request.use((config) => {
-  const token = localStorage.getItem("access_token");
-  if (token) config.headers.Authorization = `Bearer ${token}`;
+  if (accessToken) config.headers.Authorization = `Bearer ${accessToken}`;
   return config;
 });
 
 api.interceptors.response.use(
   (response) => response,
-  (error) => {
-    if (error.response?.status === 401) localStorage.removeItem("access_token");
-    return Promise.reject(error);
+  async (error: unknown) => {
+    if (!axios.isAxiosError(error) || error.response?.status !== 401 || !error.config) {
+      return Promise.reject(error);
+    }
+    const request = error.config as InternalAxiosRequestConfig & { refreshAttempted?: boolean };
+    const authRoute = ["/auth/login", "/auth/refresh", "/auth/logout"]
+      .some((route) => request.url?.includes(route));
+    if (authRoute || request.refreshAttempted) return Promise.reject(error);
+    request.refreshAttempted = true;
+    try {
+      const token = await refreshAccessToken();
+      request.headers.Authorization = `Bearer ${token}`;
+      return await api.request(request);
+    } catch {
+      return Promise.reject(error);
+    }
   },
 );

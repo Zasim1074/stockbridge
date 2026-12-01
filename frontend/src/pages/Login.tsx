@@ -1,9 +1,9 @@
 import { FormEvent, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { api } from "../api";
+import { api, setAccessToken } from "../api";
 import "../styles/Auth.css";
 
-export default function Login({ onAuthenticated }: { onAuthenticated: () => void }) {
+export default function Login({ onAuthenticated, notice = "" }: { onAuthenticated: () => void; notice?: string }) {
   const navigate = useNavigate();
   const [email, setEmail] = useState("owner@distribuerp.test");
   const [password, setPassword] = useState("Owner@123");
@@ -16,7 +16,7 @@ export default function Login({ onAuthenticated }: { onAuthenticated: () => void
     setError("");
     try {
       const { data } = await api.post("/api/v1/auth/login", { email, password });
-      localStorage.setItem("access_token", data.access_token);
+      setAccessToken(data.access_token);
       onAuthenticated();
       navigate("/", { replace: true });
     } catch {
@@ -32,6 +32,7 @@ export default function Login({ onAuthenticated }: { onAuthenticated: () => void
         <div className="auth-brand">Distribu<span>ERP</span></div>
         <h1>Welcome back</h1>
         <p>Sign in to your trading workspace</p>
+        {notice && <div className="form-error" role="alert">{notice}</div>}
         <label>Email<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
         <label>Password<input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required /></label>
         {error && <div className="form-error">{error}</div>}

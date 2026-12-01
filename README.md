@@ -2,7 +2,7 @@
 
 DistribuERP is a distributor trading management application for tracking supplier purchases, customer sales, inventory, deliveries, payments, and basic receivables/payables. The distributor is the primary user.
 
-> **Project status:** working development MVP. Core purchasing, receiving, sales, delivery, invoice, and payment workflows are available through the web UI and API. This is not yet a complete ERP or production-hardened deployment.
+> **Project status:** working development MVP. Core purchasing, receiving, sales, delivery, invoice, payment, initial accounting-reporting, and basic user-administration workflows are available. This is not a complete ERP or production-hardened deployment.
 
 ## Current functionality
 
@@ -16,31 +16,46 @@ DistribuERP is a distributor trading management application for tracking supplie
 - Sales-order cancellation releases remaining inventory reservations and is blocked after invoice posting; purchase orders with received goods cannot be cancelled.
 - Goods-receipt creation with accepted/rejected quantities and approval.
 - Supplier/customer invoice posting from eligible orders.
-- Partial delivery creation, dispatch, delivery completion with recipient name, and payment receipts/vouchers with optional invoice allocation.
+- Partial delivery creation, warehouse picking/packing, dispatch, completion, failed-delivery reporting, return-to-warehouse with reservation/COGS restoration, and delivery collections with accountant reconciliation.
 - Payment advance creation and later allocation to open invoices.
+- Sales returns and purchase returns with invoice-line references, inspection, manager approval, stock posting, credit/debit notes, and customer refunds.
+- Accountant-authorized full payment reversals with invoice-balance restoration and reversing journals.
+- Warehouse transfers with an in-transit stage, receipt, stock adjustments with reason/manager approval, physical-count reconciliation, blocked-stock classification, and reorder suggestions.
+- Expense categories mapped to expense accounts, submitted expenses, distinct-manager approval, and balanced cash/bank journal posting.
+- Journal-backed finance reports, with CSV export for supported reports.
+- Owner screens for user creation, role assignment, activation/deactivation, audit history, and password changes.
+- A unified approval queue for submitted expenses, stock adjustments, and inspected returns; approval actions retain their role and separation-of-duty checks.
 - Responsive navigation and layout.
 
-Transaction detail/print views are not implemented. Credit overrides currently accept a reason during order confirmation; a separate approval workflow is not implemented.
+Transaction detail views and browser print-to-PDF layouts are available for the supported document registers. Credit overrides currently accept a reason during order confirmation; a separate approval workflow is not implemented. User administration does not yet include organization settings or configurable permission policies.
 
 ### Backend workflows
 
-- JWT sign-in, refresh-cookie rotation, sign-out, current-user lookup, and role checks.
+- JWT sign-in, refresh-cookie rotation, sign-out, password changes, owner-managed users, refresh-session revocation on deactivation, current-user lookup, and role checks.
 - Organization-scoped parties, products, warehouses, orders, stock balances, payments, and audit data.
 - Purchase orders, goods-receipt creation and approval, stock movements, and weighted average cost updates.
 - Sales-order confirmation with stock reservation and customer credit-limit checks. Owners can authorize credit-limit overrides by supplying a reason.
-- Purchase and sales invoice posting to journal entries and supplier/customer balances. Duplicate invoices for the same source are rejected.
+- Partial purchase and sales invoice posting to journal entries and supplier/customer balances. Invoice quantities are constrained by accepted receipts or remaining sales-order quantities; source rows are locked while posting to prevent duplicate billing.
 - Delivery dispatch reduces physical inventory and releases reserved stock; delivery completion records receipt without another stock deduction.
+- Deliveries must pass through warehouse picking and packing before dispatch. Failed deliveries can be returned to the warehouse, restoring physical and reserved stock and reversing dispatch COGS in a separate balanced journal. Collections are idempotently recorded and reconciled as customer receipts; they remain customer advances until allocated to invoices.
 - Customer receipts and supplier payments can include allocations or remain partly/unallocated as customer/supplier advances. Advance balances can later be allocated to eligible invoices through the API or payment screen.
-- Party ledger details, inventory movement history, dashboard aggregates, sales/purchase ageing, and owner-only audit-log retrieval.
+- Return quantities are checked against invoiced quantities and, for sales returns, dispatched quantities. Inspection records resalable, damaged, or quarantined disposition. Approval atomically changes stock, invoice/advance balances, journal entries, and audit history.
+- Sales credit notes reduce receivables or create customer advances; customer refunds consume only the unapplied credit-note balance. Supplier debit notes reduce payables or create supplier advances.
+- Payment reversals are full, one-time reversals. They create reversing journals, restore associated invoice balances, and are reflected in cash summaries.
+- Warehouse dispatch moves valued inventory to an in-transit asset; receiving transfers it into destination stock. Stock adjustments and physical-count differences are movement-tracked and journaled; count reconciliation rejects snapshots invalidated by intervening stock changes.
+- Party ledger details, inventory movement history, dashboard aggregates, sales/purchase ageing, owner-only audit-log retrieval, and journal-based general ledger, trial balance, profit-and-loss, balance sheet, cash/bank book, GST summary, and CSV export endpoints.
 - Decimal-based monetary calculations and sequential document numbers per organization.
+- Organization-scoped transaction details, related-document links, audit history, browser print layouts, and protected PDF/PNG/JPEG attachment downloads (5 MB maximum). Delivered orders accept proof-of-delivery attachments; local storage is configured with `STORAGE_DIR`.
 
 ### Not implemented yet
 
-- Sales/purchase returns, credit/debit notes, financial reversals, stock adjustments, warehouse transfers, stock counts, and damaged/quarantined-stock workflows.
+- A production object-storage adapter; the current configurable adapter is local filesystem storage and requires persistent private storage in production.
+- Multi-line bulk entry in stock-operation screens; current screens create one product line per transfer, adjustment, or count.
+- General damaged/quarantined-stock workflows outside return inspections and adjustments.
+- Arbitrary invoice/journal reversals and supplier-credit refunds. Sales returns use credit notes; purchase returns use debit notes.
 - Editing posted transactions or invoices; purchase/sales order editing is limited to drafts.
-- User/organization onboarding, password reset, user and role administration, or a customer portal.
-- Transaction detail/print views, attachments, proof-of-delivery uploads, and document storage.
-- Complete accounting reports, GST return generation, PDF/document generation, and file/object storage.
+- Organization onboarding/settings, password reset, configurable permissions, and a customer portal.
+- Full accounting and tax compliance coverage, GST return generation, and server-generated PDF documents. Browser print-to-PDF is available; the existing journal-based reports are an initial reporting set, not a complete statutory-reporting package.
 - Automated business notifications or background jobs.
 - Comprehensive PostgreSQL-backed integration, authorization, concurrency, and end-to-end business-flow tests.
 
@@ -53,7 +68,7 @@ Transaction detail/print views are not implemented. Credit overrides currently a
 ```text
 backend/
   app/                 API, models, schemas, services, auth, settings, and demo seed
-  migrations/          Alembic environment and schema migration
+  migrations/          Alembic environment and schema migrations, including invoice line items
   tests/               Service tests and opt-in PostgreSQL API integration tests
 frontend/
   src/
@@ -67,7 +82,7 @@ docker-compose.yml     Local PostgreSQL, API, and web application
 
 - Creating or approving a purchase order does not add stock. Approving a goods receipt adds accepted quantities; rejected quantities do not add stock.
 - Confirming a sales order checks available stock and reserves it. Dispatch reduces physical stock and releases reservations.
-- Posting an invoice creates a journal entry and updates the invoice balance. Delivery completion does not post another stock movement or settle an invoice.
+- Posting an invoice creates a journal entry and updates the invoice balance. Multiple invoices may bill different portions of a source order. Delivery completion does not post another stock movement or settle an invoice.
 - Payments may be partly or fully unallocated; the remainder is recorded as a customer or supplier advance and can be allocated later. Journal entry debits and credits are checked for balance by the service layer.
 
 These are implemented backend workflows, not a claim that every end-to-end business scenario has been exhaustively tested.
@@ -96,7 +111,9 @@ Email:    owner@distribuerp.test
 Password: Owner@123
 ```
 
-These are public development credentials. Do not use them or the Compose JWT secret outside a local demo. The PostgreSQL data is kept in the `postgres_data` Docker volume between restarts.
+Additional development-only roles: `sales@distribuerp.test` / `Sales-Demo@123`, `warehouse@distribuerp.test` / `Warehouse-Demo@123`, `delivery@distribuerp.test` / `Delivery-Demo@123`, `accountant@distribuerp.test` / `Account-Demo@123`, `inventory@distribuerp.test` / `Inventory-Demo@123`, and `purchasing@distribuerp.test` / `Purchase-Demo@123`.
+
+These are public development credentials and are not seeded in production. Do not use them or the Compose JWT secret outside a local demo. The PostgreSQL data is kept in the `postgres_data` Docker volume between restarts.
 
 Stop the services with:
 
@@ -181,7 +198,7 @@ Set a strong, unique `JWT_SECRET`, production CORS origins, database credentials
 
 ## Database and migrations
 
-The SQLAlchemy models are in `backend/app/models.py`. The initial Alembic migration is in `backend/migrations/versions/`.
+The SQLAlchemy models are in `backend/app/models.py`. Alembic migrations are in `backend/migrations/`; revision `0003_returns_and_reversals` adds return, refund, and reversal records, and `0004_inventory_operations` adds transfers, adjustments, counts, and their accounts.
 
 Apply migrations from `backend/`:
 
@@ -196,7 +213,7 @@ alembic revision --autogenerate -m "describe the schema change"
 alembic upgrade head
 ```
 
-The demo data is inserted by `python -m app.seed`. The seed script is idempotent for the demo organization, owner, accounts, warehouse, parties, and products; it does not create opening inventory or transactions.
+The demo data is inserted by `python -m app.seed` in non-production environments. It creates deterministic master data and uses the real purchase, GRN, invoice, sales, dispatch, payment, and return posting services to build a fully paid/partially outstanding trading cycle, a separate overdue customer invoice with sales and purchase returns, and pending order/stock approvals. It records an idempotency audit marker and refuses to add the scenario when the organization already has purchase history. The seed includes a general expense category and development-only owner, sales, warehouse, delivery, accountant, inventory-manager, and purchase-manager accounts. The PostgreSQL-backed result totals have not been verified in this environment.
 
 ## API overview
 
@@ -205,26 +222,32 @@ All business endpoints are under `/api/v1`. Health and login are public. Refresh
 | Area | Routes |
 | --- | --- |
 | Health | `GET /health` |
-| Authentication | `POST /api/v1/auth/login`, `/refresh`, `/logout`; `GET /api/v1/auth/me` |
+| Authentication | `POST /api/v1/auth/login`, `/refresh`, `/logout`, `/change-password`; `GET /api/v1/auth/me` |
+| User administration | Owner-only `GET` and `POST /api/v1/users`; `PUT /api/v1/users/{id}` |
 | Dashboard | `GET /api/v1/dashboard` |
 | Parties and products | `GET`, `POST`, and `PUT /api/v1/parties`; `GET /api/v1/parties/{id}` and `/api/v1/parties/{id}/ledger`; `GET`, `POST`, and `PUT /api/v1/products`; `GET /api/v1/products/{id}` |
 | Warehouses and inventory | `GET`, `POST`, and `PUT /api/v1/warehouses`; `GET /api/v1/inventory/balances` and `/api/v1/inventory/movements` |
-| Purchases | `GET`, `POST`, and draft-only `PUT /api/v1/purchase-orders`; `POST /api/v1/purchase-orders/{id}/approve` or `/cancel`; `GET` and `POST /api/v1/goods-receipts`; `POST /api/v1/goods-receipts/{id}/approve`; `POST /api/v1/invoices/purchase` |
-| Sales | `GET`, `POST`, and draft-only `PUT /api/v1/sales-orders`; `POST /api/v1/sales-orders/{id}/confirm` or `/cancel`; `POST /api/v1/invoices/sales`; `GET /api/v1/invoices?kind=sales` or `kind=purchase` |
-| Delivery | `GET` and `POST /api/v1/deliveries`; `POST /api/v1/deliveries/{id}/dispatch`; `POST /api/v1/deliveries/{id}/complete` |
+| Purchases | `GET`, `POST`, and draft-only `PUT /api/v1/purchase-orders`; `POST /api/v1/purchase-orders/{id}/approve` or `/cancel`; `GET` and `POST /api/v1/goods-receipts`; `POST /api/v1/goods-receipts/{id}/approve`; `POST /api/v1/invoices/purchase`; `POST /api/v1/returns/purchase` |
+| Sales | `GET`, `POST`, and draft-only `PUT /api/v1/sales-orders`; `POST /api/v1/sales-orders/{id}/confirm` or `/cancel`; `POST /api/v1/invoices/sales`; `GET /api/v1/invoices?kind=sales` or `kind=purchase`; `POST /api/v1/returns/sales` |
+| Returns and reversals | `GET /api/v1/returns`; `POST /api/v1/returns/{id}/inspect`, `/approve`, or `/refund`; `POST /api/v1/payments/{id}/reverse` |
+| Inventory operations | `GET` and `POST /api/v1/inventory/transfers`; `POST /api/v1/inventory/transfers/{id}/dispatch` or `/receive`; `GET` and `POST /api/v1/inventory/adjustments`; `POST /api/v1/inventory/adjustments/{id}/approve`; `GET` and `POST /api/v1/inventory/counts`; `POST /api/v1/inventory/counts/{id}/reconcile`; `GET /api/v1/inventory/reorder-suggestions` |
+| Delivery | `GET` and `POST /api/v1/deliveries`; `POST /api/v1/deliveries/{id}/pick`, `/pack`, `/dispatch`, `/complete`, `/fail`, `/return-to-warehouse`, or `/collections`; `GET /api/v1/delivery-collections`; accountant-only `POST /api/v1/delivery-collections/{id}/reconcile` |
+| Document details and attachments | `GET /api/v1/documents/{kind}/{id}`; `GET` and `POST /api/v1/documents/{kind}/{id}/attachments`; authenticated `GET /api/v1/attachments/{id}` |
 | Payments | `GET` and `POST /api/v1/payments`; `POST /api/v1/payments/{id}/allocations` |
-| Reports and audit | `GET /api/v1/reports/ageing?kind=sales` or `kind=purchase`; `GET /api/v1/audit` (owner only) |
+| Expenses | `GET` and `POST /api/v1/expense-categories`; `GET` and `POST /api/v1/expenses`; `POST /api/v1/expenses/{id}/approve` |
+| Approvals | `GET /api/v1/approvals`; available approval actions are enforced by the underlying expense, return, and inventory endpoints |
+| Reports and audit | `GET /api/v1/reports/ageing?kind=sales` or `kind=purchase`, `/general-ledger`, `/trial-balance`, `/profit-and-loss`, `/balance-sheet`, `/cash-book`, `/bank-book`, `/gst-summary`, `/export.csv`; owner-only `GET /api/v1/audit` |
 
 OpenAPI schema: `/api/v1/openapi.json`. The API has no `/comms` route; a `POST /comms/v1/activity` request will return 404 and is unrelated to the business API.
 
 ## Authentication and access control
 
 - Passwords are stored as Argon2 hashes.
-- Login returns a short-lived access JWT and sets a refresh token in an HTTP-only cookie. Refresh tokens are stored as hashes and rotated on refresh.
+- Login returns a short-lived access JWT and sets a refresh token in an HTTP-only cookie. The frontend keeps the access token in memory; refresh tokens are stored as hashes and rotated on refresh.
 - Send the access token as `Authorization: Bearer <token>` for protected API requests.
-- The frontend stores the access token in browser `localStorage`; consider this deployment trade-off when hardening the client.
+- Password changes and account deactivation revoke outstanding refresh sessions. Existing short-lived access tokens expire naturally; deactivated users are rejected by protected routes.
 - The `owner` role bypasses route role checks. Other roles include purchase manager, inventory manager, sales manager, accountant, warehouse staff, delivery person, salesperson, and customer.
-- There is no public registration flow. Initial accounts are created by the demo seed or by an administrator-managed process outside the current API.
+- There is no public registration flow. Owners can create users and assign an existing role; permissions themselves are not configurable through the UI.
 
 ## Testing and verification
 
@@ -235,7 +258,7 @@ cd backend
 .venv/bin/python -m pytest -q
 ```
 
-These run service-level cases for money/tax calculations, accepted and rejected goods receipts, credit holds and overrides, stock reservation and cancellation release, invoice-safe cancellation, dispatch, invoice posting, duplicate posting, payment advances, and later invoice allocation. The latest run passed 25 tests; 4 PostgreSQL API integration tests were skipped because `TEST_DATABASE_URL` was not configured.
+These run service-level cases for money/tax calculations, accepted and rejected goods receipts, credit holds and overrides, stock reservation and cancellation release, invoice-safe cancellation, staged delivery, failed-delivery stock return, invoice posting, duplicate posting, payment advances, later invoice allocation, and expense approval. The latest run passed 34 backend tests and 35 frontend tests; the frontend TypeScript production build passed. 9 PostgreSQL API integration scenarios, including demo-seed reconciliation, returns/reversals, and inventory operations, were skipped because a dedicated `TEST_DATABASE_URL` was not available. Docker is unavailable and local PostgreSQL ports were unreachable in the checked environment.
 
 To run the integration cases against a **dedicated disposable database**, start Compose and create a database whose name ends in `_test`:
 
@@ -248,7 +271,7 @@ TEST_DATABASE_URL=postgresql+psycopg://distribuerp:distribuerp@localhost:5433/di
 
 The integration fixture drops and recreates tables in `TEST_DATABASE_URL` before tests and drops them again at the end. Use only a disposable test database; the fixture refuses database names that do not end in `_test`.
 
-The API integration scenarios cover demo login/refresh/logout, protected routes and role denial, master-data creation/search, purchase order through goods receipt and supplier invoice, sales credit checks and overrides, dispatch and delivery completion, invoice allocations, ageing, dashboard totals, and journal balance checks.
+The API integration scenarios cover demo login/refresh/logout, protected routes and role denial, owner user administration and deactivation/session revocation, master-data creation/search, purchase order through goods receipt and supplier invoice, sales credit checks and overrides, dispatch and delivery completion, invoice allocations, ageing, dashboard totals, journal balance checks, the demo seed's mandatory trade-cycle totals, returns/refunds/reversals, and inventory operations. These database-backed scenarios have not been executed in this environment.
 
 Frontend component and interaction tests:
 
@@ -257,7 +280,7 @@ cd frontend
 npm test
 ```
 
-The current frontend suite has 25 tests covering protected routing, sign-in success/failure/loading, sign-out, dashboard loading/data/errors, party search/create/failure, product search/errors, inventory low-stock/error rendering, transaction list rendering, purchase-order creation, and draft purchase-order editing.
+The current frontend suite has 32 passing tests covering protected routing, sign-in success/failure/loading, sign-out, dashboard loading/data/errors, master-data create/edit/search, inventory low-stock/error rendering, transaction workflows, partial invoice creation, reports, user administration, audit history, returns, reversals, and transfer creation.
 
 Frontend type-check and production build:
 
@@ -270,7 +293,9 @@ Integration tests require a reachable PostgreSQL server. The test suite does not
 
 ## Deployment and known limitations
 
-Docker Compose is intended for local development/demo use. Before any production deployment:
+Docker Compose is intended for local development/demo use. No live Railway or Vercel deployment has been completed; there is no verified public application URL. The deployment CLIs and token environment variables were unavailable during the December 1, 2026 deployment attempt. Docker was also unavailable, and PostgreSQL ports 5432/5433 did not respond. A direct local database probe was denied by the command sandbox, so the PostgreSQL integration scenarios and seeded demo totals remain unverified.
+
+Before any production deployment:
 
 - Replace all demo/default secrets and credentials.
 - Configure production database, CORS, TLS, backups, and monitoring.
@@ -278,4 +303,4 @@ Docker Compose is intended for local development/demo use. Before any production
 - Add production-grade migration, rollback, and deployment procedures.
 - Complete the missing features and add integration/security/concurrency tests.
 
-No Supabase Storage or other object-storage integration, Vercel/Railway deployment configuration, reporting exports, or business-document storage is currently implemented. A product requirements PDF was not present in the repository when this README was updated; the implementation status above is based on the source code currently in the project.
+No object-storage integration, Vercel/Railway deployment configuration, production notification service, or business-document storage is currently implemented. CSV export exists for supported financial reports, but does not cover every report or document. A product requirements PDF was not present in the repository when this README was updated; the implementation status above is based on the source code currently in the project.

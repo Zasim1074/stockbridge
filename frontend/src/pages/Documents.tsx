@@ -4,6 +4,7 @@ import { Plus } from "lucide-react";
 import { api, apiErrorMessage } from "../api";
 import { queryKeys } from "../queryKeys";
 import DocumentWorkflow, { AllocatePaymentForm, type EditableOrder, type WorkflowKind } from "../components/DocumentWorkflow";
+import DocumentDetails from "../components/DocumentDetails";
 import Modal from "../components/Modal";
 
 type DocumentKind = "purchase" | "sales" | "goods-receipts" | "purchase-invoices" | "sales-invoices" | "deliveries" | "payments";
@@ -21,6 +22,8 @@ type DocumentRow = {
   customer_id?: string;
   warehouse_id?: string;
   recipient_name?: string;
+  is_reversed?: boolean;
+  collections?: Array<{ id: string; number: string; amount: number; status: string }>;
   items?: EditableOrder["items"];
   created_at?: string;
   invoice_date?: string;
@@ -51,7 +54,17 @@ export default function Documents({ kind }: { kind: DocumentKind }) {
   const [overrideReason, setOverrideReason] = useState("");
   const [completingDelivery, setCompletingDelivery] = useState<DocumentRow | null>(null);
   const [recipientName, setRecipientName] = useState("");
+  const [failingDelivery, setFailingDelivery] = useState<DocumentRow | null>(null);
+  const [failureReason, setFailureReason] = useState("");
+  const [collecting, setCollecting] = useState<DocumentRow | null>(null);
+  const [collectionAmount, setCollectionAmount] = useState("");
+  const [collectionMethod, setCollectionMethod] = useState<"cash" | "bank">("cash");
+  const [collectionReference, setCollectionReference] = useState("");
+  const [collectionRequestKey, setCollectionRequestKey] = useState("");
   const [allocating, setAllocating] = useState<DocumentRow | null>(null);
+  const [reversing, setReversing] = useState<DocumentRow | null>(null);
+  const [reversalReason, setReversalReason] = useState("");
+  const [detailRow, setDetailRow] = useState<DocumentRow | null>(null);
   const queryClient = useQueryClient();
   const { title, endpoint, queryKey, create, createLabel } = config[kind];
   const params = kind === "purchase-invoices" ? { kind: "purchase" } : kind === "sales-invoices" ? { kind: "sales" } : undefined;
@@ -76,8 +89,10 @@ export default function Documents({ kind }: { kind: DocumentKind }) {
         queryClient.invalidateQueries({ queryKey: queryKeys.deliveries }),
         queryClient.invalidateQueries({ queryKey: ["invoices"] }),
       ]);
+      return true;
     } catch (error) {
       setActionError(apiErrorMessage(error, "Unable to complete this action. Check the document status, permissions, and required fields."));
+      return false;
     }
   }
 
@@ -112,6 +127,7 @@ export default function Documents({ kind }: { kind: DocumentKind }) {
               <td>₹{row.total ?? row.amount ?? row.outstanding ?? "—"}</td>
               <td><span className="badge">{statusLabel(row, kind)}</span></td>
               <td className="row-actions">
+                <button onClick={() => setDetailRow(row)}>Details / Print</button>
                 {kind === "purchase" && row.status === "draft" &&
                   <>
                     <button onClick={() => setEditingOrder({
@@ -138,11 +154,33 @@ export default function Documents({ kind }: { kind: DocumentKind }) {
                 {kind === "goods-receipts" && row.status === "draft" &&
                   <button onClick={() => void runAction(`${endpoint}/${row.id}/approve`)}>Approve and receive</button>}
                 {kind === "deliveries" && row.status === "pending" &&
+                  <button onClick={() => void runAction(`${endpoint}/${row.id}/pick`)}>Pick</button>}
+                {kind === "deliveries" && row.status === "picked" &&
+                  <button onClick={() => void runAction(`${endpoint}/${row.id}/pack`)}>Pack</button>}
+                {kind === "deliveries" && row.status === "packed" &&
                   <button onClick={() => void runAction(`${endpoint}/${row.id}/dispatch`)}>Dispatch</button>}
                 {kind === "deliveries" && row.status === "dispatched" &&
-                  <button onClick={() => { setCompletingDelivery(row); setRecipientName(""); }}>Complete delivery</button>}
+                  <>
+                    <button onClick={() => { setCompletingDelivery(row); setRecipientName(""); }}>Complete delivery</button>
+                    <button onClick={() => { setFailingDelivery(row); setFailureReason(""); }}>Failed delivery</button>
+                  </>}
+                {kind === "deliveries" && row.status === "failed" &&
+                  <button onClick={() => void runAction(`${endpoint}/${row.id}/return-to-warehouse`)}>Return to warehouse</button>}
+                {kind === "deliveries" && row.status === "delivered" &&
+                  <button onClick={() => {
+                    setCollecting(row);
+                    setCollectionAmount("");
+                    setCollectionReference("");
+                    setCollectionRequestKey(crypto.randomUUID());
+                  }}>Record collection</button>}
+                {kind === "deliveries" && row.collections?.filter((item) => item.status === "recorded").map((collection) =>
+                  <button key={collection.id} onClick={() => void runAction(`/api/v1/delivery-collections/${collection.id}/reconcile`)}>
+                    Reconcile ₹{collection.amount}
+                  </button>)}
                 {kind === "payments" && Number(row.amount ?? 0) > Number(row.allocated_amount ?? 0) &&
                   <button onClick={() => setAllocating(row)}>Allocate</button>}
+                {kind === "payments" && !row.is_reversed &&
+                  <button onClick={() => { setReversalReason(""); setReversing(row); }}>Reverse</button>}
                 {!["purchase", "sales", "goods-receipts", "deliveries", "payments"].includes(kind) && <span>Posted</span>}
               </td>
             </tr>)}
@@ -183,6 +221,31 @@ export default function Documents({ kind }: { kind: DocumentKind }) {
           <div className="modal-actions"><button className="primary">Mark delivered</button></div>
         </form>
       </Modal>}
+      {failingDelivery && <Modal title={`Mark ${failingDelivery.number} as failed`} onClose={() => setFailingDelivery(null)}>
+        <form className="workflow-form" onSubmit={(event) => {
+          event.preventDefault();
+          void runAction(`/api/v1/deliveries/${failingDelivery.id}/fail`, { reason: failureReason });
+          setFailingDelivery(null);
+        }}>
+          <label>Failure reason<input required minLength={5} maxLength={500} value={failureReason} onChange={(event) => setFailureReason(event.target.value)} /></label>
+          <div className="modal-actions"><button className="primary">Record failed delivery</button></div>
+        </form>
+      </Modal>}
+      {collecting && <Modal title={`Record collection for ${collecting.number}`} onClose={() => setCollecting(null)}>
+        <form className="workflow-form" onSubmit={async (event) => {
+          event.preventDefault();
+          const saved = await runAction(`/api/v1/deliveries/${collecting.id}/collections`, {
+            idempotency_key: collectionRequestKey,
+            amount: Number(collectionAmount), method: collectionMethod, reference: collectionReference || null,
+          });
+          if (saved) setCollecting(null);
+        }}>
+          <label>Amount (₹)<input required type="number" min="0.01" step="0.01" value={collectionAmount} onChange={(event) => setCollectionAmount(event.target.value)} /></label>
+          <label>Method<select value={collectionMethod} onChange={(event) => setCollectionMethod(event.target.value as "cash" | "bank")}><option value="cash">Cash</option><option value="bank">Bank</option></select></label>
+          <label>Reference<input maxLength={100} value={collectionReference} onChange={(event) => setCollectionReference(event.target.value)} /></label>
+          <div className="modal-actions"><button className="primary">Record collection</button></div>
+        </form>
+      </Modal>}
       {allocating && <AllocatePaymentForm
         payment={{
           id: allocating.id,
@@ -194,6 +257,18 @@ export default function Documents({ kind }: { kind: DocumentKind }) {
         onClose={() => setAllocating(null)}
         onSaved={() => { setAllocating(null); void queryClient.invalidateQueries({ queryKey }); }}
       />}
+      {reversing && <Modal title={`Reverse ${reversing.number}?`} onClose={() => setReversing(null)}>
+        <form className="workflow-form" onSubmit={async (event) => {
+          event.preventDefault();
+          const reversed = await runAction(`/api/v1/payments/${reversing.id}/reverse`, { reason: reversalReason });
+          if (reversed) setReversing(null);
+        }}>
+          <p>This creates a balanced reversing journal and restores allocated invoice balances. It cannot be undone.</p>
+          <label>Reason<input required minLength={5} maxLength={500} value={reversalReason} onChange={(event) => setReversalReason(event.target.value)} /></label>
+          <div className="modal-actions"><button type="submit" className="primary">Post reversal</button></div>
+        </form>
+      </Modal>}
+      {detailRow && <DocumentDetails kind={kind} id={detailRow.id} onClose={() => setDetailRow(null)} />}
     </>
   );
 }

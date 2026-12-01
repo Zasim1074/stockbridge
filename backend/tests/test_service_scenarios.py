@@ -29,6 +29,8 @@ def test_grn_approval_adds_accepted_stock_and_tracks_rejected_quantity(monkeypat
     db = SimpleNamespace(scalar=lambda *_args, **_kwargs: po, add=lambda _row: None)
     monkeypatch.setattr(svc, "balance", lambda *_args, **_kwargs: stock)
     monkeypatch.setattr(svc, "audit", lambda *_args, **_kwargs: None)
+    journals=[]
+    monkeypatch.setattr(svc, "journal", lambda *_args, **_kwargs: journals.append(_args))
 
     svc.approve_grn(db, user, receipt)
 
@@ -37,6 +39,11 @@ def test_grn_approval_adds_accepted_stock_and_tracks_rejected_quantity(monkeypat
     assert source.received_qty == Decimal("4")
     assert po.status == m.DocStatus.PARTIAL
     assert receipt.status == m.DocStatus.POSTED
+    assert journals[0][2] == "goods_receipt"
+    assert journals[0][5] == [
+        ("INVENTORY", None, Decimal("36"), 0),
+        ("GRNI", None, 0, Decimal("36")),
+    ]
 
 
 def test_grn_rejects_receipt_above_remaining_purchase_quantity(monkeypatch):
@@ -85,6 +92,39 @@ def test_sales_confirmation_holds_orders_over_credit_limit(monkeypatch):
 
     assert error.value.status_code == 409
     assert order.status == m.DocStatus.CREDIT_HOLD
+
+
+def test_expense_requires_a_distinct_approver_and_posts_to_category_account(monkeypatch):
+    org_id=uuid4()
+    creator_id=uuid4()
+    category=SimpleNamespace(id=uuid4(),account_id=uuid4())
+    expense=SimpleNamespace(
+        id=uuid4(),organization_id=org_id,category_id=category.id,created_by=creator_id,
+        status="submitted",method="bank",amount=Decimal("125.50"),number="EXP-000001",
+    )
+    manager=SimpleNamespace(organization_id=org_id,id=creator_id,role=m.Role.ACCOUNTANT)
+    db=SimpleNamespace(scalar=lambda *_args,**_kwargs:category)
+    with pytest.raises(HTTPException) as error:
+        svc.approve_expense(db,manager,expense)
+    assert error.value.status_code==409
+    assert expense.status=="submitted"
+
+    manager.id=uuid4()
+    account=SimpleNamespace(code="OFFICE",account_type="expense")
+    results=iter((category,account))
+    db.scalar=lambda *_args,**_kwargs:next(results)
+    journals=[]
+    monkeypatch.setattr(svc,"journal",lambda *_args,**_kwargs:journals.append(_args))
+    monkeypatch.setattr(svc,"audit",lambda *_args,**_kwargs:None)
+    svc.approve_expense(db,manager,expense)
+
+    assert expense.status=="approved"
+    assert expense.approved_by==manager.id
+    assert journals[0][2]=="expense"
+    assert journals[0][5]==[
+        ("OFFICE",None,Decimal("125.50"),0),
+        ("BANK",None,0,Decimal("125.50")),
+    ]
 
 
 def test_sales_confirmation_reserves_stock_when_override_is_authorized(monkeypatch):
@@ -195,7 +235,7 @@ def test_dispatch_deducts_physical_stock_and_releases_reservation(monkeypatch):
     )
     delivery = SimpleNamespace(
         id=uuid4(), number="DEL-000001", sales_order_id=order.id,
-        status="pending", items=[delivery_item], dispatched_at=None,
+        status="packed", items=[delivery_item], dispatched_at=None,
     )
     stock = SimpleNamespace(
         physical_qty=Decimal("5"), reserved_qty=Decimal("4"),
@@ -218,6 +258,62 @@ def test_dispatch_deducts_physical_stock_and_releases_reservation(monkeypatch):
     assert journal
 
 
+def test_delivery_must_be_picked_and_packed_before_dispatch(monkeypatch):
+    user=SimpleNamespace(id=uuid4(),organization_id=uuid4())
+    delivery=SimpleNamespace(status="pending",picked_at=None,packed_at=None)
+    monkeypatch.setattr(svc,"audit",lambda *_args,**_kwargs:None)
+    svc.pick_delivery(SimpleNamespace(),user,delivery)
+    assert delivery.status=="picked"
+    svc.pack_delivery(SimpleNamespace(),user,delivery)
+    assert delivery.status=="packed"
+    with pytest.raises(HTTPException) as error:
+        svc.pack_delivery(SimpleNamespace(),user,delivery)
+    assert error.value.status_code==409
+
+
+def test_failed_delivery_return_reinstates_reserved_stock_and_reverses_cogs(monkeypatch):
+    org_id=uuid4()
+    product_id=uuid4()
+    source=SimpleNamespace(id=uuid4(),dispatched_qty=Decimal("2"))
+    order=SimpleNamespace(
+        id=uuid4(),organization_id=org_id,warehouse_id=uuid4(),
+        status=m.DocStatus.COMPLETE,items=[source],
+    )
+    item=SimpleNamespace(
+        id=uuid4(),sales_order_item_id=source.id,product_id=product_id,
+        quantity=Decimal("2"),
+    )
+    delivery=SimpleNamespace(
+        id=uuid4(),number="DEL-1",sales_order_id=order.id,status="failed",
+        items=[item],returned_at=None,
+    )
+    movement=SimpleNamespace(unit_cost=Decimal("10"))
+    stock=SimpleNamespace(
+        physical_qty=Decimal("0"),reserved_qty=Decimal("0"),
+        average_cost=Decimal("10"),version=1,
+    )
+    responses=iter((None,order,movement))
+    db=SimpleNamespace(scalar=lambda *_args,**_kwargs:next(responses),add=lambda _row:None)
+    user=SimpleNamespace(id=uuid4(),organization_id=org_id)
+    journals=[]
+    monkeypatch.setattr(svc,"balance",lambda *_args,**_kwargs:stock)
+    monkeypatch.setattr(svc,"journal",lambda *_args,**_kwargs:journals.append(_args))
+    monkeypatch.setattr(svc,"audit",lambda *_args,**_kwargs:None)
+
+    svc.return_failed_delivery(db,user,delivery)
+
+    assert delivery.status=="returned"
+    assert stock.physical_qty==Decimal("2")
+    assert stock.reserved_qty==Decimal("2")
+    assert source.dispatched_qty==Decimal("0")
+    assert order.status==m.DocStatus.CONFIRMED
+    assert journals[0][2]=="delivery_return"
+    assert journals[0][5]==[
+        ("INVENTORY",None,Decimal("20"),0),
+        ("COGS",None,0,Decimal("20")),
+    ]
+
+
 def test_dispatch_rejects_duplicate_dispatch():
     db = SimpleNamespace()
     user = SimpleNamespace()
@@ -236,7 +332,7 @@ def test_dispatch_rejects_quantity_above_order_remainder(monkeypatch):
         status=m.DocStatus.CONFIRMED, items=[source],
     )
     delivery = SimpleNamespace(
-        id=uuid4(), sales_order_id=order.id, status="pending",
+        id=uuid4(), sales_order_id=order.id, status="packed",
         items=[SimpleNamespace(sales_order_item_id=source.id, quantity=Decimal("3"))],
     )
     db = SimpleNamespace(scalar=lambda *_args, **_kwargs: order)
@@ -312,6 +408,85 @@ def test_invoice_posting_rejects_already_posted_invoice():
     assert error.value.status_code == 409
 
 
+def test_invoice_lines_allow_multiple_partial_sales_invoices_without_overbilling():
+    source_id = uuid4()
+    source = SimpleNamespace(
+        id=source_id, product_id=uuid4(), quantity=Decimal("10"),
+        unit_price=Decimal("100"), tax_rate=Decimal("5"),
+    )
+
+    first = svc.build_invoice_items(
+        "sales", [source],
+        [SimpleNamespace(source_item_id=source_id, quantity=Decimal("4"))],
+    )
+    second = svc.build_invoice_items(
+        "sales", [source],
+        [SimpleNamespace(source_item_id=source_id, quantity=Decimal("6"))],
+        previously_invoiced={source_id: Decimal("4")},
+    )
+
+    assert first[0].line_total == Decimal("420.00")
+    assert second[0].quantity == Decimal("6")
+    with pytest.raises(HTTPException) as error:
+        svc.build_invoice_items(
+            "sales", [source],
+            [SimpleNamespace(source_item_id=source_id, quantity=Decimal("1"))],
+            previously_invoiced={source_id: Decimal("10")},
+        )
+    assert error.value.status_code == 422
+
+
+def test_purchase_invoice_default_only_includes_accepted_unbilled_receipt_quantity():
+    source_id = uuid4()
+    source = SimpleNamespace(
+        id=source_id, product_id=uuid4(), quantity=Decimal("10"),
+        unit_price=Decimal("25"), tax_rate=Decimal("0"),
+    )
+
+    lines = svc.build_invoice_items(
+        "purchase", [source], None,
+        previously_invoiced={source_id: Decimal("2")},
+        invoiceable_quantities={source_id: Decimal("5")},
+    )
+
+    assert lines[0].purchase_order_item_id == source_id
+    assert lines[0].quantity == Decimal("3")
+    assert lines[0].line_total == Decimal("75.00")
+
+
+def test_purchase_invoice_never_defaults_unreceived_lines_to_invoiceable():
+    source_id = uuid4()
+    source = SimpleNamespace(
+        id=source_id, product_id=uuid4(), quantity=Decimal("10"),
+        unit_price=Decimal("25"), tax_rate=Decimal("0"),
+    )
+
+    with pytest.raises(HTTPException) as error:
+        svc.build_invoice_items("purchase", [source], None, invoiceable_quantities={})
+
+    assert error.value.status_code == 409
+
+
+def test_invoice_lines_reject_duplicate_source_line_and_unrelated_line():
+    source_id = uuid4()
+    source = SimpleNamespace(
+        id=source_id, product_id=uuid4(), quantity=Decimal("10"),
+        unit_price=Decimal("25"), tax_rate=Decimal("0"),
+    )
+    request = SimpleNamespace(source_item_id=source_id, quantity=Decimal("2"))
+
+    with pytest.raises(HTTPException) as duplicate:
+        svc.build_invoice_items("sales", [source], [request, request])
+    assert duplicate.value.status_code == 422
+
+    with pytest.raises(HTTPException) as unrelated:
+        svc.build_invoice_items(
+            "sales", [source],
+            [SimpleNamespace(source_item_id=uuid4(), quantity=Decimal("2"))],
+        )
+    assert unrelated.value.status_code == 422
+
+
 def test_payment_allocation_reduces_invoice_and_posts_journal(monkeypatch):
     invoice = SimpleNamespace(
         id=uuid4(), party_id=uuid4(), kind="sales",
@@ -375,6 +550,25 @@ def test_unallocated_supplier_payment_posts_supplier_advance(monkeypatch):
 
     assert payment.allocated_amount == Decimal("0")
     assert ("SUPPLIER_ADVANCES", payment.party_id, Decimal("60"), 0) in posted[0][5]
+
+
+@pytest.mark.parametrize(("method", "expected_account"), [("cash", "CASH"), ("bank_transfer", "BANK")])
+def test_payment_posts_to_cash_or_bank_book_according_to_method(monkeypatch, method, expected_account):
+    payment = SimpleNamespace(
+        id=uuid4(), direction=m.PaymentDirection.RECEIPT, party_id=uuid4(),
+        number="REC-BOOK", amount=Decimal("10"), allocations=[], method=method,
+    )
+    posted = []
+    monkeypatch.setattr(svc, "journal", lambda *_args, **_kwargs: posted.append(_args))
+    monkeypatch.setattr(svc, "audit", lambda *_args, **_kwargs: None)
+
+    svc.post_payment(
+        SimpleNamespace(),
+        SimpleNamespace(organization_id=uuid4()),
+        payment,
+    )
+
+    assert posted[0][5][0][0] == expected_account
 
 
 def test_unallocated_payment_can_later_be_allocated_to_invoice(monkeypatch):

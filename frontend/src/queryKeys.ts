@@ -10,4 +10,7 @@ export const queryKeys = {
   invoices: (kind?: string) => ["invoices", kind] as const,
   inventory: ["inventory"] as const,
   dashboard: ["dashboard"] as const,
+  users: ["users"] as const,
+  currentUser: ["current-user"] as const,
+  returns: ["returns"] as const,
 };

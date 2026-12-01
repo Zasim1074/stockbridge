@@ -8,6 +8,7 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:5173"
     environment: str = "development"
     log_level: str = "INFO"
+    storage_dir: str = "./storage"
 
 settings = Settings()
 

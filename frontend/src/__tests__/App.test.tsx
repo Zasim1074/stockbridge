@@ -2,10 +2,15 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App from "../App";
-import { api } from "../api";
+import { api, clearAccessToken, refreshAccessToken, setAccessToken } from "../api";
 import { renderApp } from "../test/render";
 
-vi.mock("../api", () => ({ api: { get: vi.fn(), post: vi.fn() } }));
+vi.mock("../api", () => ({
+  api: { get: vi.fn(), post: vi.fn() },
+  clearAccessToken: vi.fn(),
+  refreshAccessToken: vi.fn(),
+  setAccessToken: vi.fn(),
+}));
 
 const dashboard = {
   sales: 1200, purchases: 800, gross_margin: 400, inventory_value: 2500,
@@ -18,13 +23,14 @@ afterEach(() => {
 });
 
 describe("application access and navigation", () => {
-  it("redirects unauthenticated users to sign-in", () => {
+  it("redirects unauthenticated users to sign-in", async () => {
+    vi.mocked(refreshAccessToken).mockRejectedValue(new Error("no refresh session"));
     renderApp(<App />, ["/inventory"]);
-    expect(screen.getByRole("heading", { name: "Welcome back" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Welcome back" })).toBeInTheDocument();
   });
 
   it("opens the dashboard for an authenticated user", async () => {
-    localStorage.setItem("access_token", "access-token");
+    vi.mocked(refreshAccessToken).mockResolvedValue("access-token");
     vi.mocked(api.get).mockResolvedValue({ data: dashboard } as never);
 
     renderApp(<App />);
@@ -35,7 +41,8 @@ describe("application access and navigation", () => {
 
   it("navigates to parties and signs out", async () => {
     const user = userEvent.setup();
-    localStorage.setItem("access_token", "access-token");
+    vi.mocked(refreshAccessToken).mockResolvedValue("access-token");
+    vi.mocked(api.post).mockResolvedValue({ data: {} } as never);
     vi.mocked(api.get).mockImplementation(async (url) => ({
       data: url === "/api/v1/dashboard" ? dashboard : { items: [] },
     } as never));
@@ -47,30 +54,33 @@ describe("application access and navigation", () => {
 
     await user.click(screen.getByRole("button", { name: /sign out/i }));
     expect(await screen.findByRole("heading", { name: "Welcome back" })).toBeInTheDocument();
-    expect(localStorage.getItem("access_token")).toBeNull();
+    expect(api.post).toHaveBeenCalledWith("/api/v1/auth/logout");
+    expect(clearAccessToken).toHaveBeenCalled();
   });
 
   it("logs in and transitions to the authenticated dashboard", async () => {
     const user = userEvent.setup();
+    vi.mocked(refreshAccessToken).mockRejectedValue(new Error("no refresh session"));
     vi.mocked(api.post).mockResolvedValue({ data: { access_token: "new-token" } } as never);
     vi.mocked(api.get).mockResolvedValue({ data: dashboard } as never);
 
     renderApp(<App />, ["/login"]);
 
-    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    await user.click(await screen.findByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("heading", { name: "Dashboard" })).toBeInTheDocument();
     expect(api.post).toHaveBeenCalledWith("/api/v1/auth/login", {
       email: "owner@distribuerp.test", password: "Owner@123",
     });
-    expect(localStorage.getItem("access_token")).toBe("new-token");
+    expect(setAccessToken).toHaveBeenCalledWith("new-token");
   });
 
   it("shows a sign-in error when authentication fails", async () => {
     const user = userEvent.setup();
+    vi.mocked(refreshAccessToken).mockRejectedValue(new Error("no refresh session"));
     vi.mocked(api.post).mockRejectedValue(new Error("unauthorized"));
 
     renderApp(<App />, ["/login"]);
-    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    await user.click(await screen.findByRole("button", { name: "Sign in" }));
 
     expect(await screen.findByText("Invalid email or password")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled();
@@ -78,10 +88,11 @@ describe("application access and navigation", () => {
 
   it("disables sign-in while the request is pending", async () => {
     const user = userEvent.setup();
+    vi.mocked(refreshAccessToken).mockRejectedValue(new Error("no refresh session"));
     vi.mocked(api.post).mockReturnValue(new Promise(() => {}) as never);
 
     renderApp(<App />, ["/login"]);
-    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    await user.click(await screen.findByRole("button", { name: "Sign in" }));
 
     expect(screen.getByRole("button", { name: "Signing in..." })).toBeDisabled();
   });
